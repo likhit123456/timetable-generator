@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TimetableMS — Sign In</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* ── Reset ─────────────────────────────────────────── */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --green:    #1D9E75;
+  --green-dk: #0F6E56;
+  --green-lt: #E1F5EE;
+  --green-bd: #9FE1CB;
+  --bg:       #0B1512;
+  --surface:  #111D18;
+  --card:     #162119;
+  --border:   #1E3028;
+  --border2:  #254033;
+  --text:     #F0EDE8;
+  --text2:    #8FA99E;
+  --text3:    #4A6659;
+  --red:      #E24B4A;
+  --red-bg:   #2A1010;
+  --font:     'Figtree', sans-serif;
+  --display:  'Syne', sans-serif;
+  --mono:     'JetBrains Mono', monospace;
+}
+
+html,body{
+  height:100%;
+  font-family:var(--font);
+  background:var(--bg);
+  color:var(--text);
+  overflow:hidden;
+}
+
+/* ── Background grid lines ─────────────────────────── */
+.bg-grid{
+  position:fixed;inset:0;
+  background-image:
+    linear-gradient(rgba(29,158,117,0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(29,158,117,0.04) 1px, transparent 1px);
+  background-size:60px 60px;
+  pointer-events:none;
+  z-index:0;
+}
+
+/* ── Ambient glows ─────────────────────────────────── */
+.glow{
+  position:fixed;border-radius:50%;
+  filter:blur(80px);pointer-events:none;z-index:0;
+}
+.glow-1{
+  width:500px;height:500px;
+  background:rgba(29,158,117,0.12);
+  top:-100px;left:-100px;
+  animation:drift1 12s ease-in-out infinite alternate;
+}
+.glow-2{
+  width:400px;height:400px;
+  background:rgba(29,158,117,0.07);
+  bottom:-80px;right:-80px;
+  animation:drift2 15s ease-in-out infinite alternate;
+}
+.glow-3{
+  width:200px;height:200px;
+  background:rgba(29,158,117,0.09);
+  top:50%;right:20%;
+  animation:drift3 9s ease-in-out infinite alternate;
+}
+
+@keyframes drift1{from{transform:translate(0,0)}to{transform:translate(40px,60px)}}
+@keyframes drift2{from{transform:translate(0,0)}to{transform:translate(-50px,-40px)}}
+@keyframes drift3{from{transform:translate(0,0) scale(1)}to{transform:translate(20px,-30px) scale(1.2)}}
+
+/* ── Layout ────────────────────────────────────────── */
+.shell{
+  position:relative;z-index:1;
+  height:100vh;
+  display:grid;
+  grid-template-columns:1fr 1fr;
+}
+
+/* ── Left panel ────────────────────────────────────── */
+.left{
+  display:flex;flex-direction:column;
+  justify-content:space-between;
+  padding:56px 64px;
+  border-right:1px solid var(--border);
+  position:relative;overflow:hidden;
+}
+
+.brand{
+  display:flex;align-items:center;gap:14px;
+}
+.logo-mark{
+  width:44px;height:44px;
+  background:var(--green);
+  border-radius:12px;
+  display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;
+}
+.logo-mark svg{width:20px;height:20px;fill:white}
+.brand-name{
+  font-family:var(--display);
+  font-size:18px;font-weight:800;
+  color:var(--text);letter-spacing:-0.3px;
+}
+.brand-sub{
+  font-size:12px;color:var(--text3);margin-top:2px;
+  font-family:var(--mono);
+}
+
+/* hero text */
+.hero{flex:1;display:flex;flex-direction:column;justify-content:center;padding:40px 0;}
+.hero-eyebrow{
+  font-family:var(--mono);font-size:11px;
+  color:var(--green);letter-spacing:2px;
+  text-transform:uppercase;margin-bottom:20px;
+  display:flex;align-items:center;gap:8px;
+}
+.hero-eyebrow::before{
+  content:'';display:inline-block;
+  width:24px;height:1px;background:var(--green);
+}
+.hero-title{
+  font-family:var(--display);
+  font-size:52px;font-weight:800;
+  line-height:1.05;letter-spacing:-1.5px;
+  color:var(--text);margin-bottom:24px;
+}
+.hero-title span{color:var(--green)}
+.hero-desc{
+  font-size:16px;color:var(--text2);
+  line-height:1.7;max-width:400px;
+}
+
+/* stat pills */
+.stat-row{
+  display:flex;gap:12px;flex-wrap:wrap;
+}
+.stat-pill{
+  padding:10px 18px;
+  border:1px solid var(--border2);
+  border-radius:100px;
+  display:flex;align-items:center;gap:10px;
+  background:var(--card);
+}
+.stat-num{
+  font-family:var(--display);font-size:18px;font-weight:700;
+  color:var(--green);
+}
+.stat-label{font-size:12px;color:var(--text3)}
+
+/* decorative corner */
+.left::after{
+  content:'';position:absolute;
+  bottom:-60px;left:-60px;
+  width:300px;height:300px;
+  border:1px solid var(--border);
+  border-radius:50%;
+  opacity:0.4;
+}
+
+/* ── Right panel ───────────────────────────────────── */
+.right{
+  display:flex;align-items:center;justify-content:center;
+  padding:48px;
+  background:var(--surface);
+}
+
+.card{
+  width:100%;max-width:400px;
+}
+
+.card-header{
+  margin-bottom:40px;
+}
+.card-title{
+  font-family:var(--display);font-size:28px;font-weight:800;
+  letter-spacing:-0.6px;color:var(--text);margin-bottom:8px;
+}
+.card-sub{font-size:14px;color:var(--text2);line-height:1.5}
+
+/* form */
+.form-group{margin-bottom:20px}
+.form-label{
+  display:block;font-size:11px;font-weight:600;
+  color:var(--text3);letter-spacing:0.8px;
+  text-transform:uppercase;margin-bottom:8px;
+  font-family:var(--mono);
+}
+.form-input{
+  width:100%;padding:13px 16px;
+  background:var(--card);
+  border:1px solid var(--border2);
+  border-radius:10px;
+  font-size:14px;color:var(--text);
+  font-family:var(--font);
+  transition:border-color 0.2s, box-shadow 0.2s;
+  outline:none;
+}
+.form-input::placeholder{color:var(--text3)}
+.form-input:focus{
+  border-color:var(--green);
+  box-shadow:0 0 0 3px rgba(29,158,117,0.15);
+}
+.form-input.error{
+  border-color:var(--red);
+  box-shadow:0 0 0 3px rgba(226,75,74,0.12);
+}
+
+/* password wrapper */
+.pw-wrap{position:relative}
+.pw-toggle{
+  position:absolute;right:14px;top:50%;transform:translateY(-50%);
+  background:none;border:none;cursor:pointer;
+  color:var(--text3);padding:4px;
+  transition:color 0.15s;
+}
+.pw-toggle:hover{color:var(--text2)}
+.pw-toggle svg{width:16px;height:16px;display:block}
+
+/* error box */
+.error-box{
+  display:none;
+  margin-bottom:20px;padding:12px 16px;
+  background:var(--red-bg);
+  border:1px solid rgba(226,75,74,0.3);
+  border-radius:10px;
+  font-size:13px;color:var(--red);
+  display:none;align-items:center;gap:10px;
+}
+.error-box.show{display:flex}
+.error-box svg{width:16px;height:16px;flex-shrink:0;fill:var(--red)}
+
+/* submit button */
+.submit-btn{
+  width:100%;padding:14px;
+  background:var(--green);color:white;
+  border:none;border-radius:10px;
+  font-size:14px;font-weight:700;
+  font-family:var(--display);
+  cursor:pointer;
+  transition:background 0.15s, transform 0.1s, opacity 0.15s;
+  display:flex;align-items:center;justify-content:center;gap:8px;
+  margin-top:4px;
+  position:relative;overflow:hidden;
+}
+.submit-btn:hover{background:var(--green-dk)}
+.submit-btn:active{transform:scale(0.99)}
+.submit-btn:disabled{opacity:0.6;cursor:not-allowed}
+.submit-btn .spinner{
+  display:none;
+  width:16px;height:16px;
+  border:2px solid rgba(255,255,255,0.3);
+  border-top-color:white;
+  border-radius:50%;
+  animation:spin 0.7s linear infinite;
+}
+.submit-btn.loading .spinner{display:block}
+.submit-btn.loading .btn-text{opacity:0.8}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* footer */
+.card-footer{
+  margin-top:28px;padding-top:24px;
+  border-top:1px solid var(--border);
+  text-align:center;
+}
+.card-footer p{font-size:12px;color:var(--text3)}
+.card-footer strong{color:var(--text2);font-family:var(--mono);font-size:11px}
+
+/* ── Animations ────────────────────────────────────── */
+.card{animation:fadeUp 0.5s ease both}
+.left>*{animation:fadeUp 0.5s ease both}
+.left>.brand{animation-delay:0.05s}
+.left>.hero{animation-delay:0.12s}
+.left>.stat-row{animation-delay:0.2s}
+.card-header{animation:fadeUp 0.5s 0.1s ease both}
+.form-group:nth-child(1){animation:fadeUp 0.5s 0.18s ease both}
+.form-group:nth-child(2){animation:fadeUp 0.5s 0.24s ease both}
+.submit-btn{animation:fadeUp 0.5s 0.32s ease both}
+.card-footer{animation:fadeUp 0.5s 0.4s ease both}
+
+@keyframes fadeUp{
+  from{opacity:0;transform:translateY(16px)}
+  to{opacity:1;transform:translateY(0)}
+}
+
+/* ── Responsive ────────────────────────────────────── */
+@media(max-width:768px){
+  body{overflow:auto}
+  .shell{grid-template-columns:1fr;height:auto}
+  .left{display:none}
+  .right{min-height:100vh;padding:32px 24px}
+}
+</style>
+</head>
+<body>
+
+<div class="bg-grid"></div>
+<div class="glow glow-1"></div>
+<div class="glow glow-2"></div>
+<div class="glow glow-3"></div>
+
+<div class="shell">
+
+  <!-- ── LEFT PANEL ── -->
+  <div class="left">
+    <div class="brand">
+      <div class="logo-mark">
+        <svg viewBox="0 0 16 16"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/></svg>
+      </div>
+      <div>
+        <div class="brand-name">Timetable-Generator</div>
+        <div class="brand-sub">Only for Academic Purpose</div>
+      </div>
+    </div>
+
+    <div class="hero">
+      <div class="hero-eyebrow"></div>
+      <h1 class="hero-title">
+        Schedules that<br>
+        <span>actually work.</span>
+      </h1>
+      <p class="hero-desc">
+        Automated timetable generation for academic institutions.
+        No conflicts, no double-bookings — just a clean schedule
+        for every batch, every week.
+      </p>
+    </div>
+
+    <div class="stat-row">
+      <div class="stat-pill">
+        <span class="stat-num"></span>
+        <span class="stat-label"></span>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-num"></span>
+        <span class="stat-label"></span>
+      </div>
+      <div class="stat-pill">
+        <span class="stat-num"></span>
+        <span class="stat-label"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── RIGHT PANEL ── -->
+  <div class="right">
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">Welcome To TimeTable Generator</h2>
+        <p class="card-sub">Sign in to manage your institution's timetable.</p>
+      </div>
+
+      <div class="error-box" id="error-box" role="alert">
+        <svg viewBox="0 0 16 16"><path d="M8 1a7 7 0 100 14A7 7 0 008 1zM7 5h2v5H7V5zm0 6h2v2H7v-2z"/></svg>
+        <span id="error-msg">Invalid username or password.</span>
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="username">Username</label>
+        <input
+          class="form-input"
+          type="text"
+          id="username"
+          name="username"
+          placeholder="Enter your username"
+          autocomplete="username"
+          autofocus
+        >
+      </div>
+
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <div class="pw-wrap">
+          <input
+            class="form-input"
+            type="password"
+            id="password"
+            name="password"
+            placeholder="Enter your password"
+            autocomplete="current-password"
+          >
+          <button class="pw-toggle" type="button" onclick="togglePw()" aria-label="Show/hide password" tabindex="-1">
+            <svg id="eye-show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
+            </svg>
+            <svg id="eye-hide" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19M1 1l22 22"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <button class="submit-btn" id="login-btn" onclick="doLogin()">
+        <div class="spinner" id="spinner"></div>
+        <span class="btn-text">Sign in</span>
+      </button>
+
+      <div class="card-footer">
+        <p>Built by <strong>LIKHIT &amp; JAYANTH</strong></p>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// ── Password toggle ────────────────────────────────────
+function togglePw(){
+  const inp  = document.getElementById('password');
+  const show = document.getElementById('eye-show');
+  const hide = document.getElementById('eye-hide');
+  if(inp.type === 'password'){
+    inp.type = 'text';
+    show.style.display = 'none';
+    hide.style.display = 'block';
+  } else {
+    inp.type = 'password';
+    show.style.display = 'block';
+    hide.style.display = 'none';
+  }
+}
+
+// ── Show / hide error ─────────────────────────────────
+function showError(msg){
+  const box = document.getElementById('error-box');
+  document.getElementById('error-msg').textContent = msg;
+  box.classList.add('show');
+  ['username','password'].forEach(id=>{
+    document.getElementById(id).classList.add('error');
+  });
+}
+function clearError(){
+  document.getElementById('error-box').classList.remove('show');
+  ['username','password'].forEach(id=>{
+    document.getElementById(id).classList.remove('error');
+  });
+}
+
+// ── Login ─────────────────────────────────────────────
+async function doLogin(){
+  clearError();
+  const username = document.getElementById('username').value.trim();
+  const password = document.getElementById('password').value;
+
+  if(!username){ showError('Please enter your username.'); return; }
+  if(!password){ showError('Please enter your password.'); return; }
+
+  const btn = document.getElementById('login-btn');
+  btn.disabled = true;
+  btn.classList.add('loading');
+
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({username, password})
+    });
+    const data = await res.json();
+
+    if(res.ok && data.success){
+      // Brief success flash before redirect
+      btn.style.background = '#0F6E56';
+      btn.querySelector('.btn-text').textContent = 'Signing in…';
+      setTimeout(() => { window.location.href = '/'; }, 400);
+    } else {
+      showError(data.error || 'Invalid username or password.');
+      btn.disabled = false;
+      btn.classList.remove('loading');
+    }
+  } catch(e){
+    showError('Network error — could not reach the server.');
+    btn.disabled = false;
+    btn.classList.remove('loading');
+  }
+}
+
+// ── Enter key submits ──────────────────────────────────
+document.addEventListener('keydown', e => {
+  if(e.key === 'Enter') doLogin();
+});
+
+// ── Clear errors on type ───────────────────────────────
+['username','password'].forEach(id=>{
+  document.getElementById(id).addEventListener('input', clearError);
+});
+</script>
+</body>
+</html>

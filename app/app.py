@@ -1,6 +1,8 @@
-from flask import Flask, jsonify, request, render_template
+from flask import Flask, jsonify, request, render_template, session, redirect, url_for
 import oracledb
 import sys
+import os
+import functools
 from pathlib import Path
 
 # Add parent directory to path to import generator
@@ -9,9 +11,18 @@ from generator.timetable_engine import generate_optimized_timetable
 from database.db_setup import get
 
 app = Flask(__name__)
+# Secret key for session signing — set via env var in production
+app.secret_key = os.environ.get("TIMETABLE_SECRET", "tms-dev-secret-likhit-jayanth-2024")
 
 BREAK_TIMES = ["10:00", "13:30"]
-VALID_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+VALID_DAYS  = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+
+# Hardcoded credentials — replace with DB-backed auth if needed
+USERS = {
+    "admin":   "admin123",
+    "likhit":  "likhit123",
+    "jayanth": "jayanth123",
+}
 
 # ─────────────────────────────────────────
 # HELPER FUNCTIONS
@@ -30,6 +41,18 @@ def api_error(message, status_code=400, **extra):
     payload = {"error": message}
     payload.update(extra)
     return jsonify(payload), status_code
+
+
+def login_required(f):
+    """Decorator — redirects to /login for browser requests, returns 401 for API calls."""
+    @functools.wraps(f)
+    def decorated(*args, **kwargs):
+        if not session.get("logged_in"):
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Unauthorised. Please log in."}), 401
+            return redirect(url_for("login_page"))
+        return f(*args, **kwargs)
+    return decorated
 
 
 def ensure_supporting_tables(cur):
@@ -112,9 +135,55 @@ def generation_prerequisites(cur):
 
 
 # ─────────────────────────────────────────
-# HOME
+# AUTH ROUTES
+# ─────────────────────────────────────────
+@app.route("/login")
+def login_page():
+    if session.get("logged_in"):
+        return redirect(url_for("index"))
+    return render_template("login.html")
+
+
+@app.route("/api/login", methods=["POST"])
+def api_login():
+    data = request.get_json(silent=True)
+    if not data:
+        return jsonify({"error": "Request body must be JSON."}), 400
+    username = str(data.get("username", "")).strip().lower()
+    password = str(data.get("password", ""))
+    if not username or not password:
+        return jsonify({"error": "Username and password are required."}), 400
+    # Check credentials
+    expected = USERS.get(username)
+    if expected and expected == password:
+        session["logged_in"] = True
+        session["username"]  = username
+        session.permanent    = True
+        return jsonify({"success": True, "username": username})
+    return jsonify({"error": "Invalid username or password."}), 401
+
+
+@app.route("/api/logout", methods=["POST"])
+def api_logout():
+    session.clear()
+    return jsonify({"success": True})
+
+
+@app.before_request
+def require_login():
+    """Block all API routes (except /api/login) when not logged in."""
+    public = {"/api/login", "/login"}
+    if request.path in public:
+        return
+    if request.path.startswith("/api/") and not session.get("logged_in"):
+        return jsonify({"error": "Unauthorised. Please log in."}), 401
+
+
+# ─────────────────────────────────────────
+# HOME  (protected)
 # ─────────────────────────────────────────
 @app.route("/")
+@login_required
 def index():
     return render_template("index.html")
 
