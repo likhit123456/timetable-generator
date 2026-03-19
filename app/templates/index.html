@@ -1,0 +1,1961 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TimetableMS — Academic Scheduler</title>
+<script>
+  const savedTheme = localStorage.getItem('theme');
+  if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+    document.documentElement.classList.add('dark');
+  }
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Figtree:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* ─── Reset & Base ─── */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --accent:#1D9E75;
+  --accent-dark:#0F6E56;
+  --accent-light:#E1F5EE;
+  --accent-mid:#5DCAA5;
+  --accent-border:#9FE1CB;
+  --red:#E24B4A;--red-bg:#FCEBEB;--red-border:#F7C1C1;--red-text:#791F1F;
+  --amber-bg:#FAEEDA;--amber-border:#FAC775;--amber-text:#633806;
+  --blue-bg:#E6F1FB;--blue-border:#85B7EB;--blue-text:#0C447C;
+  --purple-bg:#EEEDFE;--purple-border:#AFA9EC;--purple-text:#3C3489;
+  --bg:#F5F4F0;
+  --surface:#FFFFFF;
+  --surface2:#F9F8F5;
+  --border:#E4E2DA;
+  --border2:#D0CEC5;
+  --text:#1A1A18;
+  --text2:#5C5B57;
+  --text3:#9B9A96;
+  --sidebar-w:230px;
+  --font:'Figtree',sans-serif;
+  --display:'Syne',sans-serif;
+  --mono:'JetBrains Mono',monospace;
+  --radius:10px;
+  --radius-lg:14px;
+}
+:root.dark{
+  --accent:#1D9E75;
+  --accent-dark:#5DCAA5;
+  --accent-light:#153D30;
+  --accent-mid:#3CB48C;
+  --accent-border:#1E6A50;
+  --red:#E24B4A;--red-bg:#3A1C1C;--red-border:#6A2A2A;--red-text:#FF9999;
+  --amber-bg:#3A2A10;--amber-border:#6A4A1A;--amber-text:#FFCC77;
+  --blue-bg:#102A40;--blue-border:#1A4A75;--blue-text:#88BBFF;
+  --purple-bg:#2A2040;--purple-border:#4A3075;--purple-text:#BCB0FF;
+  --bg:#121212;
+  --surface:#1E1E1E;
+  --surface2:#282828;
+  --border:#333333;
+  --border2:#444444;
+  --text:#F0F0F0;
+  --text2:#B0B0B0;
+  --text3:#808080;
+}
+:root.dark tbody tr:hover td { background:var(--surface2) !important; }
+:root.dark .tt-cell .subj,
+:root.dark .toast,
+:root.dark .info-box.green,
+:root.dark .chip { color:#5DCAA5; }
+
+html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--text);font-size:14px;line-height:1.5}
+
+/* ─── Layout Shell ─── */
+#shell{display:flex;height:100vh;overflow:hidden}
+
+/* ─── Sidebar ─── */
+#sidebar{
+  width:var(--sidebar-w);flex-shrink:0;
+  background:var(--surface);
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;
+  overflow-y:auto;
+}
+.sb-brand{padding:20px 18px 14px;border-bottom:1px solid var(--border)}
+.sb-logo{display:flex;align-items:center;gap:10px}
+.logo-mark{
+  width:32px;height:32px;background:var(--accent);
+  border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;
+}
+.logo-mark svg{width:16px;height:16px;fill:white}
+.brand-name{font-family:var(--display);font-size:14px;font-weight:700;color:var(--text);line-height:1.1}
+.brand-sub{font-size:11px;color:var(--text3);margin-top:1px}
+
+.sb-section-label{
+  font-size:10px;font-weight:600;color:var(--text3);
+  letter-spacing:1px;text-transform:uppercase;
+  padding:14px 18px 5px;
+}
+.nav-item{
+  display:flex;align-items:center;gap:10px;
+  padding:9px 12px;margin:1px 8px;
+  border-radius:8px;cursor:pointer;
+  color:var(--text2);font-size:13px;font-weight:500;
+  transition:all 0.15s;
+  border:1px solid transparent;
+}
+.nav-item:hover{background:var(--surface2);color:var(--text)}
+.nav-item.active{
+  background:var(--accent-light);color:var(--accent-dark);
+  border-color:var(--accent-border);
+}
+.nav-icon{width:15px;height:15px;flex-shrink:0;opacity:0.6}
+.nav-item.active .nav-icon{opacity:1}
+.nav-dot{width:6px;height:6px;border-radius:50%;background:var(--accent);margin-left:auto;flex-shrink:0}
+
+.sb-footer{margin-top:auto;padding:12px 8px;border-top:1px solid var(--border)}
+.reset-btn{
+  width:100%;padding:8px 12px;border-radius:8px;
+  border:1px solid var(--red-border);
+  background:var(--red-bg);color:var(--red-text);
+  font-size:12px;font-weight:500;font-family:var(--font);
+  cursor:pointer;transition:all 0.15s;display:flex;align-items:center;gap:8px;justify-content:center;
+}
+.reset-btn:hover{background:var(--red-border)}
+.reset-btn svg{width:13px;height:13px;fill:var(--red-text)}
+
+/* ─── Main Area ─── */
+#main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+
+.topbar{
+  padding:0 24px;height:56px;min-height:56px;
+  background:var(--surface);border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+}
+.topbar-left{display:flex;align-items:center;gap:8px}
+.topbar-title{font-family:var(--display);font-size:16px;font-weight:700;color:var(--text)}
+.topbar-bc{font-size:12px;color:var(--text3);margin-left:6px}
+.topbar-sep{color:var(--border2)}
+.gen-btn{
+  display:flex;align-items:center;gap:7px;
+  padding:8px 16px;background:var(--accent);color:white;
+  border:none;border-radius:8px;font-size:13px;font-weight:600;
+  font-family:var(--display);cursor:pointer;transition:background 0.15s;
+}
+.gen-btn:hover{background:var(--accent-dark)}
+.gen-btn svg{width:14px;height:14px;fill:white}
+
+.content{flex:1;overflow-y:auto;padding:22px 24px}
+
+/* ─── Panels ─── */
+.panel{display:none}
+.panel.active{display:block}
+
+/* ─── Stat Cards ─── */
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.stat-card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius-lg);padding:16px 18px;
+  position:relative;overflow:hidden;
+}
+.stat-card::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:3px;
+  background:var(--accent);opacity:0.5;
+}
+.stat-label{font-size:10px;font-weight:600;color:var(--text3);letter-spacing:0.8px;text-transform:uppercase;margin-bottom:6px}
+.stat-val{font-family:var(--display);font-size:28px;font-weight:700;color:var(--text);line-height:1}
+.stat-sub{font-size:11px;color:var(--text3);margin-top:4px}
+
+/* ─── Cards ─── */
+.card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--radius-lg);overflow:hidden;margin-bottom:16px;
+}
+.card-header{
+  padding:13px 18px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;justify-content:space-between;
+  background:var(--surface2);
+}
+.card-title{font-family:var(--display);font-size:13px;font-weight:700;color:var(--text)}
+
+/* ─── Tables ─── */
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+thead th{
+  padding:9px 16px;text-align:left;
+  font-size:10px;font-weight:600;color:var(--text3);
+  letter-spacing:0.6px;text-transform:uppercase;
+  background:var(--surface2);border-bottom:1px solid var(--border);
+}
+tbody td{
+  padding:11px 16px;border-bottom:1px solid var(--border);
+  color:var(--text);vertical-align:middle;
+}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover td{background:#FAFAF7}
+.mono{font-family:var(--mono);font-size:12px}
+
+/* ─── Badges ─── */
+.badge{
+  display:inline-block;padding:3px 9px;
+  border-radius:20px;font-size:11px;font-weight:600;
+}
+.badge-prof{background:var(--purple-bg);color:var(--purple-text);border:1px solid var(--purple-border)}
+.badge-assoc{background:var(--accent-light);color:var(--accent-dark);border:1px solid var(--accent-border)}
+.badge-asst{background:var(--amber-bg);color:var(--amber-text);border:1px solid var(--amber-border)}
+.badge-sem{background:var(--blue-bg);color:var(--blue-text);border:1px solid var(--blue-border)}
+.badge-active{background:var(--accent-light);color:var(--accent-dark);border:1px solid var(--accent-border)}
+
+/* ─── Buttons ─── */
+.add-btn{
+  padding:7px 13px;background:var(--accent);color:white;
+  border:none;border-radius:7px;font-size:12px;font-weight:600;
+  font-family:var(--font);cursor:pointer;transition:background 0.15s;
+  display:inline-flex;align-items:center;gap:5px;
+}
+.add-btn:hover{background:var(--accent-dark)}
+.add-btn.outline{
+  background:transparent;color:var(--accent-dark);
+  border:1px solid var(--accent-border);
+}
+.add-btn.outline:hover{background:var(--accent-light)}
+.del-btn{
+  padding:4px 10px;background:transparent;
+  border:1px solid var(--border);border-radius:6px;
+  font-size:11px;color:var(--text3);cursor:pointer;
+  font-family:var(--font);transition:all 0.15s;
+}
+.del-btn:hover{border-color:var(--red-border);color:var(--red-text);background:var(--red-bg)}
+.edit-btn{
+  padding:4px 10px;background:transparent;
+  border:1px solid var(--border);border-radius:6px;
+  font-size:11px;color:var(--text3);cursor:pointer;
+  font-family:var(--font);transition:all 0.15s;margin-right:4px;
+}
+.edit-btn:hover{border-color:var(--accent-border);color:var(--accent-dark);background:var(--accent-light)}
+
+/* ─── Modals ─── */
+.modal-bg{
+  display:none;position:fixed;inset:0;
+  background:rgba(0,0,0,0.35);z-index:200;
+  align-items:center;justify-content:center;
+}
+.modal-bg.open{display:flex}
+.modal{
+  background:var(--surface);border-radius:var(--radius-lg);
+  border:1px solid var(--border2);width:460px;max-width:94vw;
+  overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,0.12);
+}
+.modal-header{
+  padding:15px 18px;border-bottom:1px solid var(--border);
+  display:flex;justify-content:space-between;align-items:center;
+  background:var(--surface2);
+}
+.modal-title{font-family:var(--display);font-size:14px;font-weight:700}
+.modal-close{
+  background:none;border:none;font-size:20px;cursor:pointer;
+  color:var(--text3);line-height:1;width:26px;height:26px;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:5px;transition:background 0.1s;
+}
+.modal-close:hover{background:var(--border)}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:18px}
+.form-field{display:flex;flex-direction:column;gap:5px}
+.form-field.full{grid-column:1/-1}
+label{font-size:10px;font-weight:600;color:var(--text3);letter-spacing:0.5px;text-transform:uppercase}
+input,select{
+  padding:9px 11px;border:1px solid var(--border2);
+  border-radius:7px;font-size:13px;font-family:var(--font);
+  background:var(--surface);color:var(--text);
+  transition:border-color 0.15s;
+}
+input:focus,select:focus{outline:none;border-color:var(--accent)}
+input::placeholder{color:var(--text3)}
+.modal-footer{padding:0 18px 18px;display:flex;gap:8px}
+.submit-btn{
+  padding:9px 20px;background:var(--accent);color:white;
+  border:none;border-radius:7px;font-size:13px;font-weight:600;
+  font-family:var(--display);cursor:pointer;transition:background 0.15s;
+}
+.submit-btn:hover{background:var(--accent-dark)}
+.cancel-btn{
+  padding:9px 16px;background:transparent;color:var(--text2);
+  border:1px solid var(--border);border-radius:7px;font-size:13px;
+  font-family:var(--font);cursor:pointer;transition:all 0.15s;
+}
+.cancel-btn:hover{background:var(--surface2)}
+.toast{
+  display:none;margin:0 18px 14px;padding:9px 13px;
+  background:var(--accent-light);color:#085041;
+  border-radius:7px;font-size:12px;font-weight:500;
+  border:1px solid var(--accent-border);
+}
+
+/* ─── Timetable Grid ─── */
+.batch-tabs{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+.b-tab{
+  padding:6px 14px;border-radius:20px;font-size:12px;font-weight:600;
+  cursor:pointer;border:1px solid var(--border2);
+  color:var(--text2);background:var(--surface);
+  font-family:var(--display);transition:all 0.15s;
+}
+.b-tab:hover{border-color:var(--accent-border);color:var(--accent-dark)}
+.b-tab.active{background:var(--accent);color:white;border-color:var(--accent)}
+.tt-wrap{overflow-x:auto}
+.tt-table{min-width:640px;width:100%;border-collapse:collapse;font-size:12px}
+.tt-table th{
+  padding:9px 10px;font-size:10px;font-weight:600;
+  color:var(--text3);letter-spacing:0.5px;text-transform:uppercase;
+  background:var(--surface2);border:1px solid var(--border);text-align:center;
+}
+.tt-table th.day-col{text-align:left;padding-left:14px}
+.tt-table td{border:1px solid var(--border);padding:6px 8px;vertical-align:top;min-width:110px}
+.tt-cell{
+  background:var(--accent-light);border-radius:6px;
+  padding:5px 8px;border-left:3px solid var(--accent);
+}
+.tt-cell.lab-cell{
+  background:var(--purple-bg);
+  border-left:3px solid var(--purple-text);
+}
+.tt-cell.lab-cell .subj{ color:var(--purple-text); }
+.tt-cell.lab-cell .fac { color:var(--purple-text); opacity:0.8; }
+.tt-cell.lab-cell .room{ color:var(--purple-text); opacity:0.6; }
+.tt-cell .subj{font-size:11px;font-weight:600;color:#085041}
+.tt-cell .fac{font-size:10px;color:var(--accent-dark);font-family:var(--mono);margin-top:1px}
+.tt-cell .room{font-size:10px;color:var(--accent-mid)}
+.lab-badge{
+  display:inline-block;padding:1px 6px;border-radius:10px;
+  font-size:9px;font-weight:700;letter-spacing:0.4px;
+  background:var(--purple-text);color:#fff;margin-bottom:3px;
+}
+.lab-part-join{
+  font-size:9px;color:var(--purple-text);opacity:0.7;
+  font-style:italic;margin-top:1px;
+}
+.break-td{background:var(--surface2);text-align:center;color:var(--text3);font-size:11px;font-style:italic;padding:7px}
+.time-td{
+  font-family:var(--mono);font-size:11px;color:var(--text3);
+  padding:6px 14px;background:var(--surface2);white-space:nowrap;
+  border:1px solid var(--border);
+}
+
+/* ─── Faculty Timetable ─── */
+.fac-search{display:flex;gap:10px;margin-bottom:16px}
+.fac-search input{flex:1;max-width:280px}
+.fac-search button{padding:9px 16px;background:var(--accent);color:white;border:none;border-radius:7px;font-size:13px;font-weight:600;font-family:var(--display);cursor:pointer}
+.fac-tt-header{
+  padding:14px 18px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:12px;
+}
+.fac-avatar{
+  width:38px;height:38px;border-radius:50%;
+  background:var(--purple-bg);display:flex;align-items:center;justify-content:center;
+  font-size:13px;font-weight:700;color:var(--purple-text);
+  flex-shrink:0;font-family:var(--display);
+}
+.fac-tt-name{font-family:var(--display);font-size:14px;font-weight:700}
+.fac-tt-desig{font-size:11px;color:var(--text3)}
+
+/* ─── Workload Chart ─── */
+.wl-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.wl-name{font-size:12px;color:var(--text);width:155px;flex-shrink:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wl-bar-bg{flex:1;height:7px;background:var(--surface2);border-radius:4px;overflow:hidden;border:1px solid var(--border)}
+.wl-bar{height:100%;background:var(--accent);border-radius:3px;transition:width 0.5s ease}
+.wl-bar.over{background:var(--red)}
+.wl-val{font-size:11px;font-family:var(--mono);color:var(--text3);width:42px;text-align:right;flex-shrink:0}
+
+/* ─── Assign Panel ─── */
+.assign-row{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 0;border-bottom:1px solid var(--border);
+}
+.assign-row:last-child{border-bottom:none}
+.chip{
+  padding:4px 10px;border-radius:20px;font-size:11px;font-weight:600;
+  background:var(--accent-light);color:#085041;border:1px solid var(--accent-border);
+}
+.chip-fac{background:var(--purple-bg);color:var(--purple-text);border-color:var(--purple-border)}
+.arrow-icon{color:var(--text3);font-size:14px;flex-shrink:0}
+
+/* ─── Generate Panel ─── */
+.info-box{
+  border-radius:var(--radius);padding:13px 15px;font-size:12px;
+  margin-bottom:16px;border:1px solid;
+}
+.info-box.green{background:var(--accent-light);color:#085041;border-color:var(--accent-border)}
+.info-box.red{background:var(--red-bg);color:var(--red-text);border-color:var(--red-border)}
+.info-box strong{font-weight:600;font-family:var(--display)}
+.progress-wrap{display:none;margin-top:16px}
+.progress-label{font-size:12px;color:var(--text2);margin-bottom:6px;font-weight:500}
+.progress-track{height:6px;background:var(--surface2);border-radius:4px;overflow:hidden;border:1px solid var(--border)}
+.progress-fill{height:100%;background:var(--accent);width:0;border-radius:3px;transition:width 0.45s ease}
+
+/* ─── Quick actions ─── */
+.qa-btn{
+  width:100%;text-align:left;padding:10px 13px;
+  border-radius:8px;border:1px solid var(--border);
+  background:var(--surface);cursor:pointer;font-size:13px;
+  font-family:var(--font);color:var(--text2);
+  transition:all 0.15s;display:flex;align-items:center;gap:9px;
+  margin-bottom:7px;
+}
+.qa-btn:hover{border-color:var(--accent-border);color:var(--accent-dark);background:var(--accent-light)}
+.qa-btn svg{width:14px;height:14px;flex-shrink:0;opacity:0.5}
+.qa-btn:hover svg{opacity:1}
+
+/* ─── Constraints Panel ─── */
+.constraint-row{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 0;border-bottom:1px solid var(--border);
+}
+.constraint-row:last-child{border-bottom:none}
+.ctype-badge{
+  padding:3px 9px;border-radius:20px;font-size:11px;font-weight:600;
+}
+.ctype-not{background:var(--red-bg);color:var(--red-text);border:1px solid var(--red-border)}
+.ctype-yes{background:var(--amber-bg);color:var(--amber-text);border:1px solid var(--amber-border)}
+
+/* ─── Availability Panel ─── */
+.avail-grid{
+  display:grid;grid-template-columns:repeat(5,1fr);gap:6px;
+}
+.avail-day{text-align:center}
+.avail-day-header{
+  font-size:10px;font-weight:600;color:var(--text3);
+  letter-spacing:0.6px;text-transform:uppercase;margin-bottom:6px;
+}
+.avail-slot{
+  padding:6px 4px;border-radius:6px;border:1px solid var(--border);
+  font-size:10px;text-align:center;cursor:pointer;
+  background:var(--surface2);color:var(--text3);
+  transition:all 0.12s;margin-bottom:4px;font-family:var(--mono);
+}
+.avail-slot.blocked{background:var(--red-bg);color:var(--red-text);border-color:var(--red-border)}
+.avail-slot.free{background:var(--accent-light);color:var(--accent-dark);border-color:var(--accent-border)}
+.avail-legend{display:flex;gap:14px;font-size:11px;color:var(--text3);margin-bottom:12px}
+.avail-legend-dot{width:10px;height:10px;border-radius:3px;flex-shrink:0}
+
+/* ─── Flask Routes Pill ─── */
+.flask-routes{display:flex;gap:6px;flex-wrap:wrap;padding:14px 18px;border-bottom:1px solid var(--border);background:var(--surface2)}
+.route-pill{
+  padding:4px 10px;border-radius:20px;
+  border:1px solid var(--border2);background:var(--surface);
+  font-size:11px;font-family:var(--mono);color:var(--text2);
+  display:flex;align-items:center;gap:5px;
+}
+.route-method{font-weight:700;color:var(--accent-dark)}
+</style>
+</head>
+<body>
+<div id="shell">
+
+  <!-- ═══ SIDEBAR ═══ -->
+  <div id="sidebar">
+    <div class="sb-brand">
+      <div class="sb-logo">
+        <div class="logo-mark">
+          <svg viewBox="0 0 16 16"><rect x="1" y="1" width="6" height="6" rx="1.5"/><rect x="9" y="1" width="6" height="6" rx="1.5"/><rect x="1" y="9" width="6" height="6" rx="1.5"/><rect x="9" y="9" width="6" height="6" rx="1.5"/></svg>
+        </div>
+        <div>
+          <div class="brand-name">TimetableMS</div>
+          <div class="brand-sub">Academic Scheduler</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sb-section-label">Overview</div>
+    <div class="nav-item active" data-panel="dashboard" onclick="nav(this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+      Dashboard
+    </div>
+
+    <div class="sb-section-label">Views</div>
+    <div class="nav-item" data-panel="timetable" onclick="nav(this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><path d="M1 2h14v2H1V2zm0 4h14v1H1V6zm0 3h14v1H1V9zm0 3h14v1H1v-1z"/></svg>
+      Batch Timetable
+      <!-- Flask: /timetable -->
+    </div>
+    <div class="nav-item" data-panel="faculty-tt" onclick="nav(this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="5" r="3"/><path d="M2 13c0-3.3 2.7-6 6-6s6 2.7 6 6H2z"/></svg>
+      Faculty Timetable
+    </div>
+
+    <div class="sb-section-label">Manage</div>
+    <div class="nav-item" data-panel="faculty" onclick="nav(this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><circle cx="6" cy="4.5" r="2.5"/><path d="M0 12c0-2.8 2.7-5 6-5s6 2.2 6 5H0z"/><circle cx="12.5" cy="4.5" r="2" fill="currentColor"/><path d="M10.5 12c0-1.6.5-3 1.5-4 2.2.3 4 1.8 4 4h-5.5z"/></svg>
+      Faculty
+    </div>
+    <div class="nav-item" data-panel="subjects" onclick="nav(this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><path d="M2 1h12v14H2V1zm2 2v10h8V3H4zm1 1h6v1H5V4zm0 2h6v1H5V6zm0 2h4v1H5V8z"/></svg>
+      Subjects
+    </div>
+    <div class="nav-item" data-panel="classrooms" onclick="nav(this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><path d="M1 15V4l7-3 7 3v11h-4v-5H5v5H1zm2-2h2v-2H3v2zm5 0h2v-2H8v2zm2-4H5V7h5v2z"/></svg>
+      Classrooms
+    </div>
+    <div class="nav-item" data-panel="batches" onclick="nav(this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><circle cx="5" cy="5" r="2.5"/><circle cx="11" cy="5" r="2.5"/><path d="M0 13c0-2.2 2.2-4 5-4 .5 0 1 .1 1.4.2A5.5 5.5 0 0016 13H0z"/></svg>
+      Batches
+    </div>
+    <div class="nav-item" data-panel="timeslots" onclick="nav(this)" style="display:none">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 4v4l3 2" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>
+      Time Slots (Automated)
+    </div>
+
+    <div class="sb-section-label">Operations</div>
+    <div class="nav-item" data-panel="assign" onclick="nav(this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><path d="M9 1H2v14h12V6H9V1zm0 0v5h5M5 8h6M5 10h6M5 12h4"/></svg>
+      Assign Faculty
+    </div>
+    <div class="nav-item" data-panel="constraints" onclick="nav(this)">
+      <!-- Flask: /constraints -->
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1a7 7 0 100 14A7 7 0 008 1zM7 5h2v5H7V5zm0 6h2v2H7v-2z"/></svg>
+      Constraints
+    </div>
+    <div class="nav-item" data-panel="availability" onclick="nav(this)">
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><path d="M1 2h14v2H1V2zm0 12V6h2v6H1zm4 0V6h2v8H5zm4 0v-5h2v5H9zm4 0V8h2v6h-2z"/></svg>
+      Faculty Availability
+    </div>
+    <div class="nav-item" data-panel="generate" onclick="nav(this)">
+      <!-- Flask: /generate -->
+      <svg class="nav-icon" viewBox="0 0 16 16" fill="currentColor"><path d="M8 1l1.5 4L14 6l-4.5 1.5L8 12 6.5 7.5 2 6l4.5-1.5L8 1z"/></svg>
+      Generate
+    </div>
+
+    <div class="sb-footer">
+      <div style="text-align:center;font-size:10px;color:var(--text3);margin-bottom:10px;letter-spacing:0.3px;line-height:1.6">
+        Built by<br>
+        <span style="font-weight:600;color:var(--text2)">Likhit &amp; Jayanth</span>
+      </div>
+      <button class="reset-btn" onclick="nav(document.querySelector('[data-panel=reset]'))">
+        <svg viewBox="0 0 16 16"><path d="M2 8a6 6 0 1 1 1 3.3L1.5 13A8 8 0 1 0 3 5.2L1 4v4h4L3.2 6.2A6 6 0 0 1 2 8z"/></svg>
+        Reset Database
+      </button>
+    </div>
+  </div>
+  <!-- hidden nav item for reset -->
+  <div class="nav-item" data-panel="reset" style="display:none"></div>
+
+  <!-- ═══ MAIN ═══ -->
+  <div id="main">
+    <div class="topbar">
+      <div class="topbar-left">
+        <span class="topbar-title" id="topbar-title">Dashboard</span>
+        <span class="topbar-sep">·</span>
+        <span class="topbar-bc" id="topbar-bc">System overview</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <button id="theme-toggle" class="del-btn" style="padding:6px;border-radius:50%;border:1px solid var(--border);width:32px;height:32px;display:flex;align-items:center;justify-content:center" onclick="toggleTheme()" aria-label="Toggle Dark Mode">
+          <svg id="theme-icon-sun" style="display:none;width:16px;height:16px;fill:currentColor" viewBox="0 0 24 24"><path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58c-.39-.39-1.03-.39-1.41 0-.39.39-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0 .39-.39.39-1.03 0-1.41L5.99 4.58zm12.37 12.37c-.39-.39-1.03-.39-1.41 0-.39.39-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0 .39-.39.39-1.03 0-1.41l-1.06-1.06zm1.06-10.96c.39-.39.39-1.03 0-1.41-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41.39.39 1.03.39 1.41 0l1.06-1.06zM7.05 18.36c.39-.39.39-1.03 0-1.41-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41.39.39 1.03.39 1.41 0l1.06-1.06z"/></svg>
+          <svg id="theme-icon-moon" style="width:16px;height:16px;fill:currentColor" viewBox="0 0 24 24"><path d="M12 3c-4.97 0-9 4.03-9 9s4.03 9 9 9 9-4.03 9-9c0-.46-.04-.92-.1-1.36-.98 1.37-2.58 2.26-4.4 2.26-3.03 0-5.5-2.47-5.5-5.5 0-1.82.89-3.42 2.26-4.4C12.92 3.04 12.46 3 12 3z"/></svg>
+        </button>
+        <button class="gen-btn" onclick="nav(document.querySelector('[data-panel=generate]'))">
+          <svg viewBox="0 0 16 16"><path d="M8 1l1.5 4L14 6l-4.5 1.5L8 12 6.5 7.5 2 6l4.5-1.5L8 1z"/></svg>
+          Generate Timetable
+        </button>
+      </div>
+    </div>
+
+    <div class="content">
+
+      <!-- ── DASHBOARD ── -->
+      <div class="panel active" id="panel-dashboard">
+        <div class="stats-grid">
+          <div class="stat-card"><div class="stat-label">Faculty</div><div class="stat-val" id="s-fac">6</div><div class="stat-sub">Active members</div></div>
+          <div class="stat-card"><div class="stat-label">Subjects</div><div class="stat-val" id="s-sub">8</div><div class="stat-sub">Across semesters</div></div>
+          <div class="stat-card"><div class="stat-label">Batches</div><div class="stat-val" id="s-bat">4</div><div class="stat-sub">Active batches</div></div>
+          <div class="stat-card"><div class="stat-label">Classrooms</div><div class="stat-val" id="s-room">8</div><div class="stat-sub">Available rooms</div></div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+          <div class="card">
+            <div class="card-header"><span class="card-title">Faculty workload</span></div>
+            <div style="padding:16px 18px" id="wl-container"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><span class="card-title">Quick actions</span></div>
+            <div style="padding:14px 16px">
+              <button class="qa-btn" onclick="openModal('modal-faculty')">
+                <svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="5" r="3"/><path d="M2 13c0-3.3 2.7-6 6-6s6 2.7 6 6H2z"/></svg>
+                Add new faculty member
+              </button>
+              <button class="qa-btn" onclick="openModal('modal-subject')">
+                <svg viewBox="0 0 16 16" fill="currentColor"><path d="M2 1h12v14H2V1zm2 2v10h8V3H4z"/></svg>
+                Add new subject
+              </button>
+              <button class="qa-btn" onclick="openModal('modal-batch')">
+                <svg viewBox="0 0 16 16" fill="currentColor"><circle cx="5" cy="5" r="2.5"/><circle cx="11" cy="5" r="2.5"/><path d="M0 13c0-2.2 2.2-4 5-4 .5 0 1 .1 1.4.2A5.5 5.5 0 0016 13H0z"/></svg>
+                Add new batch
+              </button>
+              <button class="qa-btn" onclick="openModal('modal-classroom')">
+                <svg viewBox="0 0 16 16" fill="currentColor"><path d="M1 15V4l7-3 7 3v11H1z"/></svg>
+                Add new classroom
+              </button>
+              <button class="qa-btn" onclick="openModal('modal-timeslot')">
+                <svg viewBox="0 0 16 16" fill="currentColor"><circle cx="8" cy="8" r="6.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+                Add time slot
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── BATCH TIMETABLE (Flask: /timetable) ── -->
+      <div class="panel" id="panel-timetable">
+        <div class="card" style="margin-bottom:14px">
+          <div class="flask-routes">
+            <span style="font-size:11px;color:var(--text3);margin-right:2px">Flask route:</span>
+            <span class="route-pill"><span class="route-method">GET</span>/timetable</span>
+          </div>
+        </div>
+        <div class="batch-tabs" id="batch-tabs-tt"></div>
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title" id="tt-heading">Select a batch</span>
+          </div>
+          <div class="tt-wrap">
+            <table class="tt-table" id="tt-main"></table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── FACULTY TIMETABLE (views/view_faculty_timetable.py) ── -->
+      <div class="panel" id="panel-faculty-tt">
+        <div class="card">
+          <div class="card-header"><span class="card-title">Search faculty timetable</span></div>
+          <div style="padding:16px 18px">
+            <div class="fac-search">
+              <select id="fac-tt-select" style="flex:1;max-width:300px">
+                <option value="">— Select a faculty member —</option>
+              </select>
+              <button onclick="loadFacultyTT()">View timetable</button>
+            </div>
+          </div>
+          <div id="fac-tt-result" style="display:none">
+            <div class="fac-tt-header">
+              <div class="fac-avatar" id="fac-tt-avatar">--</div>
+              <div>
+                <div class="fac-tt-name" id="fac-tt-name">-</div>
+                <div class="fac-tt-desig" id="fac-tt-desig">-</div>
+              </div>
+            </div>
+            <div class="tt-wrap">
+              <table class="tt-table" id="tt-faculty"></table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── FACULTY ── -->
+      <div class="panel" id="panel-faculty">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Faculty members</span>
+            <button class="add-btn" onclick="openModal('modal-faculty')">+ Add faculty</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>Name</th><th>Initials</th><th>Designation</th><th>Weekly limit</th><th>Subjects</th><th></th></tr></thead>
+              <tbody id="tb-faculty"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── SUBJECTS ── -->
+      <div class="panel" id="panel-subjects">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Subjects</span>
+            <button class="add-btn" onclick="openModal('modal-subject')">+ Add subject</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Code</th><th>Name</th><th>Semester</th><th>Theory credits</th><th>Lab sessions</th><th>Assigned to</th><th></th></tr></thead>
+              <tbody id="tb-subjects"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── CLASSROOMS ── -->
+      <div class="panel" id="panel-classrooms">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Classrooms</span>
+            <button class="add-btn" onclick="openModal('modal-classroom')">+ Add classroom</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Room ID</th><th>Room number</th><th>Capacity</th><th></th></tr></thead>
+              <tbody id="tb-classrooms"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── BATCHES ── -->
+      <div class="panel" id="panel-batches">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Batches</span>
+            <button class="add-btn" onclick="openModal('modal-batch')">+ Add batch</button>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Batch ID</th><th>Name</th><th>Semester</th><th></th></tr></thead>
+              <tbody id="tb-batches"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── TIMESLOTS ── -->
+      <div class="panel" id="panel-timeslots">
+        <div class="info-box green">
+          <strong>Automated:</strong> Time slots are automatically generated (Mon-Fri, 8 AM - 4 PM).
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Time slots</span>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Slot ID</th><th>Day</th><th>Start</th><th>End</th><th>Type</th><th></th></tr></thead>
+              <tbody id="tb-timeslots"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── ASSIGN FACULTY ── -->
+      <div class="panel" id="panel-assign">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Faculty → Subject assignments</span>
+            <button class="add-btn" onclick="openModal('modal-assign')">+ New assignment</button>
+          </div>
+          <div style="padding:14px 18px" id="assign-list"></div>
+        </div>
+      </div>
+
+      <!-- ── CONSTRAINTS (Flask: /constraints) ── -->
+      <div class="panel" id="panel-constraints">
+        <div class="card" style="margin-bottom:14px">
+          <div class="flask-routes">
+            <span style="font-size:11px;color:var(--text3);margin-right:2px">Flask route:</span>
+            <span class="route-pill"><span class="route-method">GET</span>/constraints</span>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Subject constraints</span>
+            <button class="add-btn" onclick="openModal('modal-constraint')">+ Add constraint</button>
+          </div>
+          <div style="padding:14px 18px" id="constraint-list"></div>
+        </div>
+      </div>
+
+      <!-- ── FACULTY AVAILABILITY ── -->
+      <div class="panel" id="panel-availability">
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">Mark faculty unavailability</span>
+          </div>
+          <div style="padding:16px 18px">
+            <div style="display:flex;gap:10px;margin-bottom:16px;align-items:center">
+              <select id="avail-fac-sel" style="max-width:260px">
+                <option value="">— Select faculty —</option>
+              </select>
+              <span style="font-size:12px;color:var(--text3)">Click slots to mark as unavailable</span>
+            </div>
+            <div class="avail-legend">
+              <div style="display:flex;align-items:center;gap:5px"><div class="avail-legend-dot" style="background:var(--accent-light);border:1px solid var(--accent-border)"></div>Available</div>
+              <div style="display:flex;align-items:center;gap:5px"><div class="avail-legend-dot" style="background:var(--red-bg);border:1px solid var(--red-border)"></div>Unavailable</div>
+            </div>
+            <div class="avail-grid" id="avail-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── GENERATE (Flask: /generate) ── -->
+      <div class="panel" id="panel-generate">
+        <div class="card" style="margin-bottom:14px">
+          <div class="flask-routes">
+            <span style="font-size:11px;color:var(--text3);margin-right:2px">Flask route:</span>
+            <span class="route-pill"><span class="route-method">GET</span>/generate → redirects to /timetable</span>
+          </div>
+        </div>
+        <div class="card" style="max-width:520px">
+          <div class="card-header"><span class="card-title">Generate timetable</span></div>
+          <div style="padding:18px">
+            <div class="info-box green">
+              <strong>Pre-generation checklist</strong><br>
+              · All faculty must be assigned to subjects<br>
+              · Time slots must cover required teaching hours<br>
+              · At least one classroom must be configured<br>
+              · Subject constraints (if any) must be set
+            </div>
+            <p style="font-size:13px;color:var(--text2);margin-bottom:16px;line-height:1.6">
+              The constraint-satisfaction solver runs for each batch in <span style="font-family:var(--mono);font-size:12px">generator/generate_timetable.py</span>. It assigns subjects to time slots respecting faculty workload, room availability, half-day patterns, and custom constraints.
+            </p>
+            <div style="display:flex;gap:8px">
+              <button class="submit-btn" onclick="runGenerate()">Run solver</button>
+            </div>
+            <div class="progress-wrap" id="gen-wrap">
+              <div class="progress-label" id="gen-label">Initialising...</div>
+              <div class="progress-track"><div class="progress-fill" id="gen-fill"></div></div>
+            </div>
+            <div id="gen-done" style="display:none;margin-top:14px">
+              <div class="info-box green"><strong>Done!</strong> Timetable generated. <span style="cursor:pointer;text-decoration:underline" onclick="nav(document.querySelector('[data-panel=timetable]'))">View timetable →</span></div>
+              <div id="gen-details" style="margin-top:10px;font-size:12px;font-family:var(--mono);color:var(--text2);line-height:1.8;padding:10px 12px;background:var(--surface2);border-radius:8px;border:1px solid var(--border);display:none"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── RESET ── -->
+      <div class="panel" id="panel-reset">
+        <div class="card" style="max-width:460px">
+          <div class="card-header"><span class="card-title">Reset database</span></div>
+          <div style="padding:18px">
+            <div class="info-box red">
+              <strong>Danger zone</strong><br>
+              This clears all data from: timetable, faculty_subject, batch, subject, faculty, classroom, time_slot. This action is irreversible.
+            </div>
+            <button style="padding:9px 20px;background:var(--red);color:white;border:none;border-radius:7px;font-size:13px;font-weight:600;font-family:var(--display);cursor:pointer;margin-top:4px" onclick="doReset()">
+              Confirm reset
+            </button>
+          </div>
+        </div>
+      </div>
+
+    </div><!-- /content -->
+  </div><!-- /main -->
+</div><!-- /shell -->
+
+<!-- ═══ MODALS ═══ -->
+
+<div class="modal-bg" id="modal-faculty">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Add faculty member</span><button class="modal-close" onclick="closeModal('modal-faculty')">×</button></div>
+    <div class="form-grid">
+      <div class="form-field"><label>Faculty ID</label><input type="number" id="f-id" placeholder="e.g. 101"></div>
+      <div class="form-field"><label>Initials</label><input id="f-init" placeholder="e.g. PS"></div>
+      <div class="form-field full"><label>Full name</label><input id="f-name" placeholder="e.g. Dr. Priya Sharma"></div>
+      <div class="form-field full"><label>Designation</label>
+        <select id="f-desig"><option>Professor</option><option>Associate Professor</option><option selected>Assistant Professor</option></select>
+      </div>
+    </div>
+    <div class="toast" id="t-faculty">Faculty added successfully!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="addFaculty()">Add faculty</button>
+      <button class="cancel-btn" onclick="closeModal('modal-faculty')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-subject">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Add subject</span><button class="modal-close" onclick="closeModal('modal-subject')">×</button></div>
+    <div class="form-grid">
+      <div class="form-field"><label>Subject code</label><input id="s-code" placeholder="e.g. CS301"></div>
+      <div class="form-field"><label>Semester (1–8)</label><input type="number" id="s-sem" min="1" max="8" placeholder="e.g. 3"></div>
+      <div class="form-field full"><label>Subject name</label><input id="s-name" placeholder="e.g. Data Structures"></div>
+      <div class="form-field"><label>Theory credits</label><input type="number" id="s-theory" placeholder="e.g. 4"></div>
+      <div class="form-field"><label>Lab sessions</label><input type="number" id="s-lab" placeholder="e.g. 1"></div>
+    </div>
+    <div class="toast" id="t-subject">Subject added successfully!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="addSubject()">Add subject</button>
+      <button class="cancel-btn" onclick="closeModal('modal-subject')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-batch">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Add batch</span><button class="modal-close" onclick="closeModal('modal-batch')">×</button></div>
+    <div class="form-grid">
+      <div class="form-field"><label>Batch ID</label><input type="number" id="b-id" placeholder="e.g. 1"></div>
+      <div class="form-field"><label>Semester (1–8)</label><input type="number" id="b-sem" min="1" max="8" placeholder="e.g. 1"></div>
+      <div class="form-field full"><label>Batch name</label><input id="b-name" placeholder="e.g. CS-A 2024"></div>
+    </div>
+    <div class="toast" id="t-batch">Batch added successfully!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="addBatch()">Add batch</button>
+      <button class="cancel-btn" onclick="closeModal('modal-batch')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-classroom">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Add classroom</span><button class="modal-close" onclick="closeModal('modal-classroom')">×</button></div>
+    <div class="form-grid">
+      <div class="form-field"><label>Room ID</label><input type="number" id="r-id" placeholder="e.g. 1"></div>
+      <div class="form-field"><label>Capacity</label><input type="number" id="r-cap" placeholder="e.g. 60"></div>
+      <div class="form-field full"><label>Room number</label><input id="r-no" placeholder="e.g. A-204"></div>
+    </div>
+    <div class="toast" id="t-classroom">Classroom added successfully!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="addClassroom()">Add classroom</button>
+      <button class="cancel-btn" onclick="closeModal('modal-classroom')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-timeslot">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Add time slot</span><button class="modal-close" onclick="closeModal('modal-timeslot')">×</button></div>
+    <div class="form-grid">
+      <div class="form-field"><label>Slot ID</label><input type="number" id="ts-id" placeholder="e.g. 1"></div>
+      <div class="form-field"><label>Day</label>
+        <select id="ts-day"><option>Mon</option><option>Tue</option><option>Wed</option><option>Thu</option><option>Fri</option></select>
+      </div>
+      <div class="form-field"><label>Start time</label><input id="ts-start" placeholder="HH:MM e.g. 09:00"></div>
+      <div class="form-field"><label>End time</label><input id="ts-end" placeholder="HH:MM e.g. 10:00"></div>
+    </div>
+    <div class="toast" id="t-timeslot">Time slot added successfully!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="addTimeslot()">Add slot</button>
+      <button class="cancel-btn" onclick="closeModal('modal-timeslot')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-assign">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Assign faculty to subject</span><button class="modal-close" onclick="closeModal('modal-assign')">×</button></div>
+    <div class="form-grid">
+      <div class="form-field full"><label>Faculty member</label><select id="a-fac" style="width:100%"></select></div>
+      <div class="form-field full"><label>Subject</label><select id="a-sub" style="width:100%"></select></div>
+    </div>
+    <div class="toast" id="t-assign">Assignment saved!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="addAssignment()">Assign</button>
+      <button class="cancel-btn" onclick="closeModal('modal-assign')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-constraint">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Add subject constraint</span><button class="modal-close" onclick="closeModal('modal-constraint')">×</button></div>
+    <div class="form-grid">
+      <div class="form-field full"><label>Subject 1</label><select id="c-s1" style="width:100%"></select></div>
+      <div class="form-field full"><label>Subject 2</label><select id="c-s2" style="width:100%"></select></div>
+      <div class="form-field full"><label>Constraint type</label>
+        <select id="c-type">
+          <option value="not_consecutive">Not consecutive (cannot be back-to-back)</option>
+          <option value="consecutive">Consecutive (must be back-to-back)</option>
+        </select>
+      </div>
+    </div>
+    <div class="toast" id="t-constraint">Constraint added!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="addConstraint()">Add constraint</button>
+      <button class="cancel-btn" onclick="closeModal('modal-constraint')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ═══ THEME TOGGLE ═══
+function updateThemeIcon() {
+  const isDark = document.documentElement.classList.contains('dark');
+  document.getElementById('theme-icon-sun').style.display = isDark ? 'block' : 'none';
+  document.getElementById('theme-icon-moon').style.display = isDark ? 'none' : 'block';
+}
+
+function toggleTheme() {
+  document.documentElement.classList.toggle('dark');
+  const isDark = document.documentElement.classList.contains('dark');
+  localStorage.setItem('theme', isDark ? 'dark' : 'light');
+  updateThemeIcon();
+}
+
+document.addEventListener('DOMContentLoaded', updateThemeIcon);
+
+// ═══ DATA STORE ═══
+const db = {
+  faculty: [],
+  subjects: [],
+  batches: [],
+  classrooms: [],
+  timeslots: [],
+  assignments: [],
+  constraints: [],
+  unavailability: {},
+  timetable: {}
+};
+
+async function fetchAllData() {
+  try {
+    const [facRes, subRes, batRes, roomRes, timeRes, asgnRes, conRes] = await Promise.all([
+      fetch('/api/faculty'),
+      fetch('/api/subject'),
+      fetch('/api/batch'),
+      fetch('/api/classroom'),
+      fetch('/api/timeslot'),   // always re-fetched — engine regenerates these
+      fetch('/api/assign'),
+      fetch('/api/constraint')
+    ]);
+    db.faculty = facRes.ok ? await facRes.json() : [];
+    db.subjects = subRes.ok ? await subRes.json() : [];
+    db.batches = batRes.ok ? await batRes.json() : [];
+    db.classrooms = roomRes.ok ? await roomRes.json() : [];
+    db.timeslots = timeRes.ok ? await timeRes.json() : [];
+    db.assignments = asgnRes.ok ? await asgnRes.json() : [];
+    db.constraints = conRes.ok ? await conRes.json() : [];
+
+    // Normalise keys expected by UI
+    db.faculty = db.faculty.map(f => ({id: f.faculty_id, name: f.faculty_name, initials: f.initials, designation: f.designation}));
+    db.subjects = db.subjects.map(s => ({code: s.subject_code, name: s.subject_name, sem: s.semester, theory: s.theory_credits, lab: s.lab_sessions}));
+    db.batches = db.batches.map(b => ({id: b.batch_id, name: b.batch_name, sem: b.semester}));
+    db.classrooms = db.classrooms.map(c => ({id: c.room_id, no: c.room_number, capacity: c.capacity}));
+    db.timeslots = db.timeslots.map(t => ({id: t.slot_id, day: t.day, start: t.start_time, end: t.end_time}));
+    db.assignments = db.assignments.map(a => ({faculty_id: a.faculty_id, subject_code: a.subject_code}));
+
+    await loadAvailabilityForSelectedFaculty();
+
+    renderDashboard();
+    // Re-render active panel
+    const active = document.querySelector('.nav-item.active');
+    if(active) nav(active);
+  } catch(e) {
+    console.error("Error fetching data:", e);
+  }
+}
+
+async function loadAvailabilityForFaculty(facultyId) {
+  if (!facultyId) return;
+  try {
+    const res = await fetch(`/api/availability/${facultyId}`);
+    if (!res.ok) {
+      db.unavailability[facultyId] = new Set();
+      return;
+    }
+    const rows = await res.json();
+    db.unavailability[facultyId] = new Set(rows.map(r => `${r.day}_${r.slot_id}`));
+  } catch (e) {
+    db.unavailability[facultyId] = new Set();
+  }
+}
+
+async function loadAvailabilityForSelectedFaculty() {
+  const sel = document.getElementById('avail-fac-sel');
+  const facId = sel ? parseInt(sel.value) : null;
+  if (!facId) return;
+  await loadAvailabilityForFaculty(facId);
+}
+
+
+// ═══ HELPERS ═══
+const BREAKS = ['10:00','13:30'];
+const DAYS = ['Mon','Tue','Wed','Thu','Fri'];
+const wlLimit = d => d==='Professor'?6:d==='Associate Professor'?12:18;
+const designBadge = d => d==='Professor'?'badge-prof':d==='Associate Professor'?'badge-assoc':'badge-asst';
+
+function toast(id){ const el=document.getElementById(id); el.style.display='block'; setTimeout(()=>el.style.display='none',2200); }
+function openModal(id){
+  document.getElementById(id).classList.add('open');
+  if(id==='modal-assign'){ populateAssignSelects(); }
+  if(id==='modal-constraint'){ populateConstraintSelects(); }
+}
+function closeModal(id){ document.getElementById(id).classList.remove('open'); }
+document.querySelectorAll('.modal-bg').forEach(m=>m.addEventListener('click',e=>{ if(e.target===m) m.classList.remove('open'); }));
+
+const titles = {dashboard:'Dashboard',timetable:'Batch Timetable','faculty-tt':'Faculty Timetable',faculty:'Faculty',subjects:'Subjects',classrooms:'Classrooms',batches:'Batches',timeslots:'Time Slots',assign:'Assign Faculty',constraints:'Constraints',availability:'Faculty Availability',generate:'Generate',reset:'Reset Database'};
+const bcs = {dashboard:'System overview',timetable:'Weekly schedule per batch — Flask /timetable','faculty-tt':'Per-faculty schedule — views/view_faculty_timetable.py',faculty:'Manage faculty members',subjects:'Manage subjects and credits',classrooms:'Manage available rooms',batches:'Manage student batches',timeslots:'Manage weekly time slots',assign:'Link faculty to subjects',constraints:'Subject scheduling constraints — Flask /constraints',availability:'Mark unavailable slots',generate:'Run the constraint solver — Flask /generate',reset:'Clear all database records'};
+
+function nav(el){
+  const p = el.dataset.panel;
+  if(!p) return;
+  document.querySelectorAll('.panel').forEach(x=>x.classList.remove('active'));
+  document.getElementById('panel-'+p).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('topbar-title').textContent = titles[p]||p;
+  document.getElementById('topbar-bc').textContent = bcs[p]||'';
+  // render
+  const renders = {dashboard:renderDashboard,timetable:renderTimetable,'faculty-tt':renderFacultyTTPanel,faculty:renderFaculty,subjects:renderSubjects,classrooms:renderClassrooms,batches:renderBatches,timeslots:renderTimeslots,assign:renderAssign,constraints:renderConstraints,availability:renderAvailability};
+  if(renders[p]) renders[p]();
+}
+
+// ═══ RENDER FUNCTIONS ═══
+
+function renderDashboard(){
+  document.getElementById('s-fac').textContent = db.faculty.length;
+  document.getElementById('s-sub').textContent = db.subjects.length;
+  document.getElementById('s-bat').textContent = db.batches.length;
+  document.getElementById('s-room').textContent = db.classrooms.length;
+  const c = document.getElementById('wl-container');
+  c.innerHTML = db.faculty.map(f=>{
+    const hrs = db.assignments.filter(a=>a.faculty_id===f.id).length;
+    const lim = wlLimit(f.designation);
+    const pct = Math.min(100,Math.round(hrs/lim*100));
+    const over = hrs > lim;
+    return `<div class="wl-row">
+      <div class="wl-name" title="${f.name}">${f.name}</div>
+      <div class="wl-bar-bg"><div class="wl-bar${over?' over':''}" style="width:${pct}%"></div></div>
+      <div class="wl-val">${hrs}/${lim}</div>
+    </div>`;
+  }).join('');
+}
+
+function renderFaculty(){
+  document.getElementById('tb-faculty').innerHTML = db.faculty.map(f=>{
+    const subj = db.assignments.filter(a=>a.faculty_id===parseInt(f.id)).map(a=>a.subject_code).join(', ')||'—';
+    return `<tr>
+      <td class="mono">${f.id}</td>
+      <td>${f.name}</td>
+      <td class="mono">${f.initials}</td>
+      <td><span class="badge ${designBadge(f.designation)}">${f.designation}</span></td>
+      <td class="mono">${wlLimit(f.designation)} hrs/wk</td>
+      <td style="font-size:12px;color:var(--text2)">${subj}</td>
+      <td>
+        <button class="edit-btn" onclick="editFaculty(${parseInt(f.id)})">Edit</button>
+        <button class="del-btn" onclick="delFaculty(${parseInt(f.id)})">Remove</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function renderSubjects(){
+  document.getElementById('tb-subjects').innerHTML = db.subjects.map(s=>{
+    const asgn = db.assignments.find(a=>a.subject_code===s.code);
+    const fac = asgn ? db.faculty.find(f=>f.id===asgn.faculty_id) : null;
+    return `<tr>
+      <td class="mono" style="font-weight:600">${s.code}</td>
+      <td>${s.name}</td>
+      <td><span class="badge badge-sem">Sem ${s.sem}</span></td>
+      <td class="mono">${s.theory}</td>
+      <td class="mono">${s.lab}</td>
+      <td style="font-size:12px;color:var(--text2)">${fac?fac.name:'<span style="color:var(--text3)">Unassigned</span>'}</td>
+      <td>
+        <button class="edit-btn" onclick="editSubject('${s.code}')">Edit</button>
+        <button class="del-btn" onclick="delSubject('${s.code}')">Remove</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function renderClassrooms(){
+  document.getElementById('tb-classrooms').innerHTML = db.classrooms.map(r=>`<tr>
+    <td class="mono">${r.id}</td><td>${r.no}</td><td class="mono">${r.capacity}</td>
+    <td>
+      <button class="edit-btn" onclick="editRoom(${parseInt(r.id)})">Edit</button>
+      <button class="del-btn" onclick="delRoom(${parseInt(r.id)})">Remove</button>
+    </td>
+  </tr>`).join('');
+}
+
+function renderBatches(){
+  document.getElementById('tb-batches').innerHTML = db.batches.map(b=>`<tr>
+    <td class="mono">${b.id}</td><td>${b.name}</td>
+    <td><span class="badge badge-sem">Sem ${b.sem}</span></td>
+    <td>
+      <button class="edit-btn" onclick="editBatch(${parseInt(b.id)})">Edit</button>
+      <button class="del-btn" onclick="delBatch(${parseInt(b.id)})">Remove</button>
+    </td>
+  </tr>`).join('');
+}
+
+function renderTimeslots(){
+  document.getElementById('tb-timeslots').innerHTML = db.timeslots.map(t=>{
+    const isBreak = BREAKS.includes(t.start);
+    return `<tr>
+      <td class="mono">${t.id}</td><td>${t.day}</td>
+      <td class="mono">${t.start}</td><td class="mono">${t.end}</td>
+      <td>${isBreak?'<span class="badge" style="background:var(--surface2);color:var(--text3);border:1px solid var(--border)">Break</span>':'<span class="badge badge-active">Teaching</span>'}</td>
+      <td><button class="del-btn" onclick="delTimeslot(${t.id})">Remove</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function renderAssign(){
+  populateAssignSelects();
+  const el = document.getElementById('assign-list');
+  if(!db.assignments.length){ el.innerHTML='<p style="font-size:13px;color:var(--text3)">No assignments yet. Add one above.</p>'; return; }
+  el.innerHTML = db.assignments.map(a=>{
+    const f = db.faculty.find(x=>x.id===a.faculty_id);
+    const s = db.subjects.find(x=>x.code===a.subject_code);
+    return `<div class="assign-row">
+      <span class="chip chip-fac">${f?f.initials:'?'} — ${f?f.name:'Unknown'}</span>
+      <span class="arrow-icon">→</span>
+      <span class="chip">${a.subject_code}${s?' — '+s.name:''}</span>
+      <button class="del-btn" style="margin-left:auto" onclick="delAssignment(${a.faculty_id},'${a.subject_code}')">Remove</button>
+    </div>`;
+  }).join('');
+}
+
+function renderConstraints(){
+  populateConstraintSelects();
+  const el = document.getElementById('constraint-list');
+  if(!db.constraints.length){ el.innerHTML='<p style="font-size:13px;color:var(--text3)">No constraints defined.</p>'; return; }
+  el.innerHTML = db.constraints.map(c=>{
+    const typeLabel = c.type==='not_consecutive'?'Not consecutive':'Consecutive';
+    const typeCls = c.type==='not_consecutive'?'ctype-not':'ctype-yes';
+    const cid = c.id || `${c.s1}_${c.s2}`;
+    return `<div class="constraint-row">
+      <span class="chip">${c.s1}</span>
+      <span class="arrow-icon">↔</span>
+      <span class="chip">${c.s2}</span>
+      <span class="ctype-badge ${typeCls}">${typeLabel}</span>
+      <button class="del-btn" style="margin-left:auto" onclick="delConstraint('${cid}')">Remove</button>
+    </div>`;
+  }).join('');
+}
+
+function renderTimetable(){
+  const tabs = document.getElementById('batch-tabs-tt');
+  if(!db.batches.length){
+    tabs.innerHTML = '';
+    document.getElementById('tt-heading').textContent = 'No batches configured';
+    document.getElementById('tt-main').innerHTML =
+      '<tbody><tr><td colspan="6" style="padding:28px;text-align:center;color:var(--text3);font-size:13px">Add batches first, then run the solver to generate a timetable.</td></tr></tbody>';
+    return;
+  }
+  tabs.innerHTML = db.batches.map((b,i)=>`<button class="b-tab ${i===0?'active':''}" onclick="selectBatch(${b.id},this,'${b.name} — Semester ${b.sem}')">${b.name}</button>`).join('');
+  buildTimetableGrid(db.batches[0].id, db.batches[0].name+' — Semester '+db.batches[0].sem);
+}
+
+function selectBatch(id,el,label){
+  document.querySelectorAll('.b-tab').forEach(t=>t.classList.remove('active'));
+  el.classList.add('active');
+  buildTimetableGrid(id,label);
+}
+
+async function buildTimetableGrid(batchId, label){
+  document.getElementById('tt-heading').textContent = label;
+
+  document.getElementById('tt-main').innerHTML =
+    '<tbody><tr><td colspan="6" style="padding:28px;text-align:center;color:var(--text3);font-size:13px">Loading…</td></tr></tbody>';
+
+  // Always fresh from db.timeslots (re-fetched after generation)
+  const allTimes = [...new Set(db.timeslots.map(t=>t.start))].sort();
+  const allWithBreaks = [...new Set([...allTimes, ...BREAKS])].sort();
+
+  // bData[day][time] = array of slot objects
+  let bData = {};
+  let hasData = false;
+
+  try {
+    const res = await fetch(`/api/timetable/batch/${batchId}`);
+    if (res.ok) {
+      const rows = await res.json();
+      DAYS.forEach(d => bData[d] = {});
+      rows.forEach(r => {
+        if (!bData[r.day]) bData[r.day] = {};
+        if (!bData[r.day][r.start_time]) bData[r.day][r.start_time] = [];
+        bData[r.day][r.start_time].push(r);
+        hasData = true;
+      });
+    } else {
+      const err = await res.json().catch(() => ({}));
+      document.getElementById('tt-main').innerHTML =
+        `<tbody><tr><td colspan="6" style="padding:24px;text-align:center;color:var(--red-text);background:var(--red-bg)">
+          Error loading timetable: ${err.error || res.statusText}
+        </td></tr></tbody>`;
+      return;
+    }
+  } catch(e) {
+    document.getElementById('tt-main').innerHTML =
+      `<tbody><tr><td colspan="6" style="padding:24px;text-align:center;color:var(--text3)">
+        Network error — could not load timetable.
+      </td></tr></tbody>`;
+    return;
+  }
+
+  if (!hasData) {
+    document.getElementById('tt-main').innerHTML =
+      `<tbody><tr><td colspan="6" style="padding:28px;text-align:center;color:var(--text3);font-size:13px">
+        No timetable generated yet for this batch.
+        <a href="#" style="color:var(--accent-dark)" onclick="nav(document.querySelector('[data-panel=generate]'));return false;">Run the solver →</a>
+      </td></tr></tbody>`;
+    return;
+  }
+
+  // Build the cell HTML for a single slot entry
+  function cellHtml(s) {
+    const isLab  = s.is_lab;
+    const part   = s.lab_part;   // 1 = first half, 2 = second half
+    const cls    = isLab ? 'tt-cell lab-cell' : 'tt-cell';
+
+    let badge = '';
+    let partNote = '';
+    if (isLab) {
+      badge    = `<div class="lab-badge">LAB</div>`;
+      partNote = part === 1
+        ? `<div class="lab-part-join">↓ continues next slot</div>`
+        : `<div class="lab-part-join">↑ continued from above</div>`;
+    }
+
+    return `<div class="${cls}">
+      ${badge}
+      <div class="subj">${s.subject_name}</div>
+      <div class="fac">${s.faculty}</div>
+      <div class="room">${s.room}</div>
+      ${partNote}
+    </div>`;
+  }
+
+  let html = '<thead><tr><th class="day-col">Time</th>' + DAYS.map(d=>`<th>${d}</th>`).join('') + '</tr></thead><tbody>';
+
+  allWithBreaks.forEach(t => {
+    if (BREAKS.includes(t)) {
+      html += `<tr><td class="time-td">${t}</td>` + DAYS.map(() => `<td class="break-td">Break</td>`).join('') + '</tr>';
+      return;
+    }
+    const ts = db.timeslots.find(s => s.start === t);
+    html += `<tr><td class="time-td">${t}${ts ? ' – ' + ts.end : ''}</td>`;
+    DAYS.forEach(d => {
+      const slots = (bData[d] && bData[d][t]) ? bData[d][t] : [];
+      if (slots.length) {
+        html += `<td>` + slots.map(s => cellHtml(s)).join('') + `</td>`;
+      } else {
+        html += `<td></td>`;
+      }
+    });
+    html += '</tr>';
+  });
+
+  html += '</tbody>';
+  document.getElementById('tt-main').innerHTML = html;
+}
+
+function renderFacultyTTPanel(){
+  const sel = document.getElementById('fac-tt-select');
+  sel.innerHTML='<option value="">— Select a faculty member —</option>'+db.faculty.map(f=>`<option value="${f.id}">${f.name} (${f.initials})</option>`).join('');
+  populateAvailFacSelect();
+}
+
+async function loadFacultyTT(){
+  const id = parseInt(document.getElementById('fac-tt-select').value);
+  const fac = db.faculty.find(f=>f.id===id);
+  if(!fac){ document.getElementById('fac-tt-result').style.display='none'; return; }
+  document.getElementById('fac-tt-result').style.display='block';
+  document.getElementById('fac-tt-avatar').textContent=fac.initials;
+  document.getElementById('fac-tt-name').textContent=fac.name;
+  document.getElementById('fac-tt-desig').textContent=fac.designation+' · Faculty ID '+fac.id;
+  
+  let rows = [];
+  try {
+    const res = await fetch(`/api/timetable/faculty/${id}`);
+    if(res.ok) {
+      const data = await res.json();
+      rows = data.rows || [];
+    }
+  } catch(e) {
+    console.error(e);
+  }
+
+  const tbl = document.getElementById('tt-faculty');
+  if(!rows.length){
+    tbl.innerHTML='<tbody><tr><td colspan="5" style="padding:20px;text-align:center;color:var(--text3);font-size:13px">No timetable assigned to this faculty member.</td></tr></tbody>';
+    return;
+  }
+  tbl.innerHTML='<thead><tr><th>Day</th><th>Time</th><th>Subject</th><th>Batch</th><th>Room</th></tr></thead><tbody>'+
+    rows.map(r=>{
+      const labBadge = r.is_lab ? '<span style="display:inline-block;padding:1px 6px;border-radius:10px;font-size:9px;font-weight:700;background:var(--purple-text);color:#fff;margin-left:6px;">LAB</span>' : '';
+      return `<tr>
+        <td>${r.day}</td>
+        <td class="mono">${r.start_time} – ${r.end_time}</td>
+        <td>${r.subject_name}${labBadge}</td>
+        <td style="font-size:12px;color:var(--text2)">Batch ${r.batch_id}</td>
+        <td class="mono" style="font-size:12px">${r.room}</td>
+      </tr>`;
+    }).join('')+'</tbody>';
+}
+
+function renderAvailability(){
+  populateAvailFacSelect();
+  loadAvailabilityForSelectedFaculty().then(buildAvailGrid);
+}
+
+function populateAvailFacSelect(){
+  const sel = document.getElementById('avail-fac-sel');
+  if(!sel) return;
+  const cur = sel.value;
+  sel.innerHTML='<option value="">— Select faculty —</option>'+db.faculty.map(f=>`<option value="${f.id}">${f.name}</option>`).join('');
+  if(cur) sel.value=cur;
+}
+
+function buildAvailGrid(){
+  const grid = document.getElementById('avail-grid');
+  const facId = parseInt(document.getElementById('avail-fac-sel').value)||null;
+  const unavail = facId ? (db.unavailability[facId]||new Set()) : new Set();
+  grid.innerHTML = DAYS.map(d=>{
+    const daySlots = db.timeslots.filter(t=>t.day===d&&!BREAKS.includes(t.start));
+    return `<div class="avail-day">
+      <div class="avail-day-header">${d}</div>
+      ${daySlots.map(t=>{
+        const key=`${d}_${t.id}`;
+        const blocked = unavail.has(key);
+        return `<div class="avail-slot ${blocked?'blocked':'free'}" onclick="toggleAvail('${key}',${facId})">${t.start}</div>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+}
+
+document.getElementById('avail-fac-sel').addEventListener('change', async () => {
+  await loadAvailabilityForSelectedFaculty();
+  buildAvailGrid();
+});
+
+async function toggleAvail(key,facId){
+  if(!facId){ alert('Please select a faculty member first.'); return; }
+  if(!db.unavailability[facId]) db.unavailability[facId]=new Set();
+
+  const [day, slotIdRaw] = key.split('_');
+  const slotId = parseInt(slotIdRaw);
+  const isBlocked = db.unavailability[facId].has(key);
+
+  try {
+    if (isBlocked) {
+      await fetch(`/api/availability/${facId}/${day}/${slotId}`, { method: 'DELETE' });
+      db.unavailability[facId].delete(key);
+    } else {
+      const res = await fetch('/api/availability', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({faculty_id: facId, day, slot_id: slotId})
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        alert(data.error || 'Failed to save unavailability');
+      } else {
+        db.unavailability[facId].add(key);
+      }
+    }
+  } catch (e) {
+    alert('Network error while updating availability');
+  }
+
+  buildAvailGrid();
+}
+
+// ═══ ADD ACTIONS ═══
+function populateAssignSelects(){
+  const fs=document.getElementById('a-fac'); const ss=document.getElementById('a-sub');
+  if(fs) fs.innerHTML=db.faculty.map(f=>`<option value="${f.id}">${f.name}</option>`).join('');
+  if(ss) ss.innerHTML=db.subjects.map(s=>`<option value="${s.code}">${s.code} — ${s.name}</option>`).join('');
+}
+function populateConstraintSelects(){
+  const s1=document.getElementById('c-s1'); const s2=document.getElementById('c-s2');
+  const opts=db.subjects.map(s=>`<option value="${s.code}">${s.code} — ${s.name}</option>`).join('');
+  if(s1) s1.innerHTML=opts; if(s2) s2.innerHTML=opts;
+}
+
+async function addFaculty(){
+  const id=parseInt(document.getElementById('f-id').value);
+  const name=document.getElementById('f-name').value.trim();
+  const initials=document.getElementById('f-init').value.trim().toUpperCase();
+  const designation=document.getElementById('f-desig').value;
+  if(!id||!name||!initials) return alert('Please fill in all fields.');
+  
+  try {
+    const res = await fetch('/api/faculty', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({faculty_id: id, faculty_name: name, initials, designation})
+    });
+    if(!res.ok) {
+      const data = await res.json();
+      return alert(data.error || 'Error adding faculty');
+    }
+    await fetchAllData();
+    toast('t-faculty'); setTimeout(()=>closeModal('modal-faculty'),2200);
+  } catch(e) {
+    alert('Network error');
+  }
+}
+
+async function addSubject(){
+  const code=document.getElementById('s-code').value.trim().toUpperCase();
+  const name=document.getElementById('s-name').value.trim();
+  const sem=parseInt(document.getElementById('s-sem').value);
+  const theory=parseInt(document.getElementById('s-theory').value)||0;
+  const lab=parseInt(document.getElementById('s-lab').value)||0;
+  if(!code||!name||!sem) return alert('Please fill in all required fields.');
+  
+  try {
+    const res = await fetch('/api/subject', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({subject_code: code, subject_name: name, semester: sem, theory_credits: theory, lab_sessions: lab})
+    });
+    if(!res.ok) {
+      const data = await res.json();
+      return alert(data.error || 'Error adding subject');
+    }
+    await fetchAllData();
+    toast('t-subject'); setTimeout(()=>closeModal('modal-subject'),2200);
+  } catch(e) {
+    alert('Network error');
+  }
+}
+
+async function addBatch(){
+  const id=parseInt(document.getElementById('b-id').value);
+  const name=document.getElementById('b-name').value.trim();
+  const sem=parseInt(document.getElementById('b-sem').value);
+  if(!id||!name||!sem) return alert('Please fill in all fields.');
+  
+  try {
+    const res = await fetch('/api/batch', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({batch_id: id, batch_name: name, semester: sem})
+    });
+    if(!res.ok) {
+      const data = await res.json();
+      return alert(data.error || 'Error adding batch');
+    }
+    await fetchAllData();
+    toast('t-batch'); setTimeout(()=>closeModal('modal-batch'),2200);
+  } catch(e) {
+    alert('Network error');
+  }
+}
+
+async function addClassroom(){
+  const id=parseInt(document.getElementById('r-id').value);
+  const no=document.getElementById('r-no').value.trim();
+  const capacity=parseInt(document.getElementById('r-cap').value)||0;
+  if(!id||!no) return alert('Please fill in all fields.');
+  
+  try {
+    const res = await fetch('/api/classroom', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({room_id: id, room_number: no, capacity})
+    });
+    if(!res.ok) {
+      const data = await res.json();
+      return alert(data.error || 'Error adding classroom');
+    }
+    await fetchAllData();
+    toast('t-classroom'); setTimeout(()=>closeModal('modal-classroom'),2200);
+  } catch(e) {
+    alert('Network error');
+  }
+}
+
+async function addTimeslot(){
+  const id=parseInt(document.getElementById('ts-id').value);
+  const day=document.getElementById('ts-day').value;
+  const start=document.getElementById('ts-start').value.trim();
+  const end=document.getElementById('ts-end').value.trim();
+  if(!id||!start||!end) return alert('Please fill in all fields.');
+  if(BREAKS.includes(start)) return alert('This time is reserved for a break (10:00 / 13:30).');
+  
+  try {
+    const res = await fetch('/api/timeslot', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({slot_id: id, day, start_time: start, end_time: end})
+    });
+    if(!res.ok) {
+      const data = await res.json();
+      return alert(data.error || 'Error adding timeslot');
+    }
+    await fetchAllData();
+    toast('t-timeslot'); setTimeout(()=>closeModal('modal-timeslot'),2200);
+  } catch(e) {
+    alert('Network error');
+  }
+}
+
+async function addAssignment(){
+  const fid=parseInt(document.getElementById('a-fac').value);
+  const sc=document.getElementById('a-sub').value;
+  
+  try {
+    const res = await fetch('/api/assign', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({faculty_id: fid, subject_code: sc})
+    });
+    if(!res.ok) {
+      const data = await res.json();
+      return alert(data.error || 'Error assigning faculty');
+    }
+    await fetchAllData();
+    toast('t-assign'); setTimeout(()=>closeModal('modal-assign'),2200);
+  } catch(e) {
+    alert('Network error');
+  }
+}
+
+async function addConstraint(){
+  const s1=document.getElementById('c-s1').value;
+  const s2=document.getElementById('c-s2').value;
+  const type=document.getElementById('c-type').value;
+  if(s1===s2) return alert('Select two different subjects.');
+  
+  try {
+    const res = await fetch('/api/constraint', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({s1, s2, type})
+    });
+    if(!res.ok) {
+      const data = await res.json();
+      return alert(data.error || 'Error adding constraint');
+    }
+    await fetchAllData();
+    toast('t-constraint'); setTimeout(()=>closeModal('modal-constraint'),2200);
+  } catch(e) {
+    alert('Network error');
+  }
+}
+
+// ═══ DELETE ACTIONS ═══
+// ── Shared delete helper ──
+async function _del(url, confirmMsg) {
+  if(confirmMsg && !confirm(confirmMsg)) return false;
+  try {
+    const res = await fetch(url, {method:'DELETE'});
+    if(!res.ok) {
+      const d = await res.json().catch(()=>({}));
+      alert('Error: ' + (d.error || res.statusText));
+      return false;
+    }
+    return true;
+  } catch(e) {
+    alert('Network error. Please try again.');
+    return false;
+  }
+}
+
+async function delFaculty(id){
+  if(!await _del('/api/faculty/'+parseInt(id), 'Remove this faculty member? This will also remove their assignments and unavailability.')) return;
+  await fetchAllData();
+}
+async function delSubject(code){
+  if(!await _del('/api/subject/'+code, 'Remove this subject? This will also remove its assignments and constraints.')) return;
+  await fetchAllData();
+}
+async function delRoom(id){
+  if(!await _del('/api/classroom/'+parseInt(id), 'Remove this classroom?')) return;
+  await fetchAllData();
+}
+async function delBatch(id){
+  if(!await _del('/api/batch/'+parseInt(id), 'Remove this batch? This will also clear its timetable.')) return;
+  await fetchAllData();
+}
+async function delTimeslot(id){
+  if(!await _del('/api/timeslot/'+parseInt(id), 'Remove this time slot?')) return;
+  await fetchAllData();
+}
+async function delAssignment(fid,sc){
+  if(!await _del(`/api/assign/${parseInt(fid)}/${sc}`, 'Remove this assignment?')) return;
+  await fetchAllData();
+}
+async function delConstraint(id){
+  if(!await _del('/api/constraint/'+id, 'Remove this constraint?')) return;
+  await fetchAllData();
+}
+
+// ═══ GENERATE ═══
+async function runGenerate(){
+  const wrap=document.getElementById('gen-wrap');
+  const fill=document.getElementById('gen-fill');
+  const label=document.getElementById('gen-label');
+  const done=document.getElementById('gen-done');
+
+  // Reset state
+  wrap.style.display='block';
+  done.style.display='none';
+  fill.style.width='10%';
+  fill.style.backgroundColor='var(--accent)';
+  fill.style.transition='width 0.45s ease';
+  label.textContent='Running constraint solver…';
+  const detPanel = document.getElementById('gen-details');
+  if(detPanel){ detPanel.style.display='none'; detPanel.innerHTML=''; }
+
+  // Animate progress bar during solver run
+  setTimeout(()=>{ fill.style.width='40%'; }, 200);
+  setTimeout(()=>{ fill.style.width='70%'; }, 1000);
+
+  try {
+    const res = await fetch('/api/generate', {method: 'POST'});
+    const data = await res.json();
+
+    if(!res.ok) {
+      fill.style.width='100%';
+      fill.style.backgroundColor='var(--red)';
+      const blockers = Array.isArray(data.blockers) ? data.blockers : [];
+      const details  = Array.isArray(data.details)  ? data.details  : [];
+      if (blockers.length) {
+        label.textContent = '⚠ ' + blockers[0];
+        alert('Generation blocked:\n\n• ' + blockers.join('\n• '));
+      } else if (details.length) {
+        label.textContent = '✗ ' + details[0];
+        alert('Generation failed:\n\n• ' + details.join('\n• '));
+      } else {
+        label.textContent = data.error || 'Failed to generate timetable';
+      }
+      return;
+    }
+
+    // ── FIX 3+4: Re-fetch timeslots (engine regenerates them) then
+    //             refresh all data before rendering the timetable. ──
+    await fetchAllData();
+
+    fill.style.width='100%';
+    if (Array.isArray(data.details) && data.details.length) {
+      const successes = data.details.filter(d=>d.startsWith('✓')).length;
+      const failures  = data.details.filter(d=>d.startsWith('✗')).length;
+      label.textContent = `✓ Done — ${successes} batch(es) scheduled${failures ? ', '+failures+' failed' : ''}.`;
+    } else {
+      label.textContent = '✓ Timetable generated successfully!';
+    }
+
+    setTimeout(() => {
+      done.style.display='block';
+      // Populate per-batch solver details
+      if(Array.isArray(data.details) && data.details.length){
+        const det = document.getElementById('gen-details');
+        det.style.display='block';
+        det.innerHTML = data.details.map(d=>{
+          const icon = d.startsWith('✓') ? '✓' : d.startsWith('✗') ? '✗' : '⊘';
+          const col  = d.startsWith('✓') ? 'var(--accent-dark)' : d.startsWith('✗') ? 'var(--red)' : 'var(--text3)';
+          return `<div style="color:${col}">${d}</div>`;
+        }).join('');
+      }
+      // Auto-navigate to timetable panel so user sees results immediately
+      const ttNav = document.querySelector('[data-panel="timetable"]');
+      if (ttNav) nav(ttNav);
+    }, 600);
+
+  } catch(e) {
+    fill.style.width='100%';
+    fill.style.backgroundColor='var(--red)';
+    label.textContent = 'Network error — is the server running?';
+    console.error('Generate error:', e);
+  }
+}
+
+// ═══ RESET ═══
+async function doReset(){
+  if(!confirm('This will clear ALL data. Are you absolutely sure?')) return;
+  try {
+    const res = await fetch('/api/reset', {method: 'POST'});
+    if(res.ok) {
+      await fetchAllData();
+      alert('Database cleared successfully!');
+    } else {
+      const data = await res.json();
+      alert('Error: ' + data.error);
+    }
+  } catch(e) {
+    alert('Network error');
+  }
+}
+
+// ─── Boot ───
+fetchAllData();
+
+// ═══ EDIT FUNCTIONS ═══
+
+function editFaculty(id) {
+  const f = db.faculty.find(x => parseInt(x.id) === parseInt(id));
+  if (!f) return alert('Faculty not found.');
+  document.getElementById('ef-id').value         = f.id;
+  document.getElementById('ef-id-display').value = f.id;
+  document.getElementById('ef-name').value        = f.name;
+  document.getElementById('ef-init').value        = f.initials;
+  document.getElementById('ef-desig').value       = f.designation;
+  document.getElementById('modal-edit-faculty').classList.add('open');
+}
+
+async function saveFaculty() {
+  const id   = parseInt(document.getElementById('ef-id').value);
+  const name = document.getElementById('ef-name').value.trim();
+  const init = document.getElementById('ef-init').value.trim().toUpperCase();
+  const desig = document.getElementById('ef-desig').value;
+  if (!name || !init) return alert('Please fill in all fields.');
+  try {
+    const res = await fetch('/api/faculty/' + id, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({faculty_name: name, initials: init, designation: desig})
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error || 'Update failed.');
+    await fetchAllData();
+    toast('t-edit-faculty');
+    setTimeout(() => closeModal('modal-edit-faculty'), 2200);
+  } catch(e) { alert('Network error.'); }
+}
+
+function editSubject(code) {
+  const s = db.subjects.find(x => x.code === code);
+  if (!s) return alert('Subject not found.');
+  document.getElementById('es-code').value         = s.code;
+  document.getElementById('es-code-display').value = s.code;
+  document.getElementById('es-name').value          = s.name;
+  document.getElementById('es-sem').value           = s.sem;
+  document.getElementById('es-theory').value        = s.theory;
+  document.getElementById('es-lab').value           = s.lab;
+  document.getElementById('modal-edit-subject').classList.add('open');
+}
+
+async function saveSubject() {
+  const code   = document.getElementById('es-code').value;
+  const name   = document.getElementById('es-name').value.trim();
+  const sem    = parseInt(document.getElementById('es-sem').value);
+  const theory = parseInt(document.getElementById('es-theory').value) || 0;
+  const lab    = parseInt(document.getElementById('es-lab').value) || 0;
+  if (!name || !sem) return alert('Please fill in all required fields.');
+  try {
+    const res = await fetch('/api/subject/' + code, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({subject_name: name, semester: sem, theory_credits: theory, lab_sessions: lab})
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error || 'Update failed.');
+    await fetchAllData();
+    toast('t-edit-subject');
+    setTimeout(() => closeModal('modal-edit-subject'), 2200);
+  } catch(e) { alert('Network error.'); }
+}
+
+function editRoom(id) {
+  const r = db.classrooms.find(x => parseInt(x.id) === parseInt(id));
+  if (!r) return alert('Classroom not found.');
+  document.getElementById('er-id').value         = r.id;
+  document.getElementById('er-id-display').value = r.id;
+  document.getElementById('er-no').value          = r.no;
+  document.getElementById('er-cap').value         = r.capacity;
+  document.getElementById('modal-edit-classroom').classList.add('open');
+}
+
+async function saveRoom() {
+  const id  = parseInt(document.getElementById('er-id').value);
+  const no  = document.getElementById('er-no').value.trim();
+  const cap = parseInt(document.getElementById('er-cap').value) || 0;
+  if (!no || !cap) return alert('Please fill in all fields.');
+  try {
+    const res = await fetch('/api/classroom/' + id, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({room_number: no, capacity: cap})
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error || 'Update failed.');
+    await fetchAllData();
+    toast('t-edit-classroom');
+    setTimeout(() => closeModal('modal-edit-classroom'), 2200);
+  } catch(e) { alert('Network error.'); }
+}
+
+function editBatch(id) {
+  const b = db.batches.find(x => parseInt(x.id) === parseInt(id));
+  if (!b) return alert('Batch not found.');
+  document.getElementById('eb-id').value         = b.id;
+  document.getElementById('eb-id-display').value = b.id;
+  document.getElementById('eb-name').value        = b.name;
+  document.getElementById('eb-sem').value         = b.sem;
+  document.getElementById('modal-edit-batch').classList.add('open');
+}
+
+async function saveBatch() {
+  const id   = parseInt(document.getElementById('eb-id').value);
+  const name = document.getElementById('eb-name').value.trim();
+  const sem  = parseInt(document.getElementById('eb-sem').value);
+  if (!name || !sem) return alert('Please fill in all fields.');
+  try {
+    const res = await fetch('/api/batch/' + id, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({batch_name: name, semester: sem})
+    });
+    const data = await res.json();
+    if (!res.ok) return alert(data.error || 'Update failed.');
+    await fetchAllData();
+    toast('t-edit-batch');
+    setTimeout(() => closeModal('modal-edit-batch'), 2200);
+  } catch(e) { alert('Network error.'); }
+}
+
+</script>
+
+<!-- ═══ EDIT MODALS ═══ -->
+
+<div class="modal-bg" id="modal-edit-faculty">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Edit faculty member</span><button class="modal-close" onclick="closeModal('modal-edit-faculty')">×</button></div>
+    <div class="form-grid">
+      <input type="hidden" id="ef-id">
+      <div class="form-field"><label>Faculty ID</label><input id="ef-id-display" disabled style="opacity:0.5;cursor:not-allowed"></div>
+      <div class="form-field"><label>Initials</label><input id="ef-init" placeholder="e.g. PS"></div>
+      <div class="form-field full"><label>Full name</label><input id="ef-name" placeholder="e.g. Dr. Priya Sharma"></div>
+      <div class="form-field full"><label>Designation</label>
+        <select id="ef-desig"><option>Professor</option><option>Associate Professor</option><option selected>Assistant Professor</option></select>
+      </div>
+    </div>
+    <div class="toast" id="t-edit-faculty">Faculty updated successfully!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="saveFaculty()">Save changes</button>
+      <button class="cancel-btn" onclick="closeModal('modal-edit-faculty')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-edit-subject">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Edit subject</span><button class="modal-close" onclick="closeModal('modal-edit-subject')">×</button></div>
+    <div class="form-grid">
+      <input type="hidden" id="es-code">
+      <div class="form-field"><label>Subject code</label><input id="es-code-display" disabled style="opacity:0.5;cursor:not-allowed"></div>
+      <div class="form-field"><label>Semester (1–8)</label><input type="number" id="es-sem" min="1" max="8"></div>
+      <div class="form-field full"><label>Subject name</label><input id="es-name"></div>
+      <div class="form-field"><label>Theory credits</label><input type="number" id="es-theory" min="0"></div>
+      <div class="form-field"><label>Lab sessions</label><input type="number" id="es-lab" min="0"></div>
+    </div>
+    <div class="toast" id="t-edit-subject">Subject updated successfully!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="saveSubject()">Save changes</button>
+      <button class="cancel-btn" onclick="closeModal('modal-edit-subject')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-edit-classroom">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Edit classroom</span><button class="modal-close" onclick="closeModal('modal-edit-classroom')">×</button></div>
+    <div class="form-grid">
+      <input type="hidden" id="er-id">
+      <div class="form-field"><label>Room ID</label><input id="er-id-display" disabled style="opacity:0.5;cursor:not-allowed"></div>
+      <div class="form-field"><label>Capacity</label><input type="number" id="er-cap" min="1"></div>
+      <div class="form-field full"><label>Room number</label><input id="er-no"></div>
+    </div>
+    <div class="toast" id="t-edit-classroom">Classroom updated successfully!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="saveRoom()">Save changes</button>
+      <button class="cancel-btn" onclick="closeModal('modal-edit-classroom')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="modal-edit-batch">
+  <div class="modal">
+    <div class="modal-header"><span class="modal-title">Edit batch</span><button class="modal-close" onclick="closeModal('modal-edit-batch')">×</button></div>
+    <div class="form-grid">
+      <input type="hidden" id="eb-id">
+      <div class="form-field"><label>Batch ID</label><input id="eb-id-display" disabled style="opacity:0.5;cursor:not-allowed"></div>
+      <div class="form-field"><label>Semester (1–8)</label><input type="number" id="eb-sem" min="1" max="8"></div>
+      <div class="form-field full"><label>Batch name</label><input id="eb-name"></div>
+    </div>
+    <div class="toast" id="t-edit-batch">Batch updated successfully!</div>
+    <div class="modal-footer">
+      <button class="submit-btn" onclick="saveBatch()">Save changes</button>
+      <button class="cancel-btn" onclick="closeModal('modal-edit-batch')">Cancel</button>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>
