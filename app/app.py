@@ -11,7 +11,7 @@ from generator.timetable_engine import generate_optimized_timetable
 from database.db_setup import get
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("TIMETABLE_SECRET", "LIK-JAY-ARE-THE-CREATER-OF-THIS-TIMETABLE-APP")
+app.secret_key = os.environ.get("TIMETABLE_SECRET", "somesupersecretkey - don't-forget-to-change")
 
 BREAK_TIMES = ["10:00", "13:30"]
 VALID_DAYS  = ["Mon", "Tue", "Wed", "Thu", "Fri"]
