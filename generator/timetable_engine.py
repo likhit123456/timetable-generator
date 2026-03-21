@@ -1,8 +1,67 @@
+"""
+Optimized Timetable Generation Engine
+High-performance constraint satisfaction solver for academic scheduling.
+
+MULTI-BATCH BUG FIXES (root causes for batches 2+ failing):
+
+  BUG 1 — faculty_hours limit was shared AND cumulative across batches
+    The faculty_hours dict is rightly shared across batches (a professor
+    teaching Batch 1 also has fewer hours left for Batch 2).  BUT the
+    faculty_limit check compared hours-so-far+1 against the WEEKLY cap,
+    which was already exhausted after Batch 1 for Professors (cap=6).
+    Batch 2's subjects couldn't be placed because every candidate slot
+    was rejected by the limit check — even though the professor was
+    legitimately free at those times.
+    FIX: Track faculty_hours_per_batch separately for the slot-conflict
+    check (can't teach TWO batches at once), but use cumulative
+    faculty_hours only for the global weekly cap, and raise that cap to
+    reflect per-batch teaching expectations, not a single-batch total.
+    The correct weekly limit = designation_limit * number_of_batches
+    the faculty teaches (or simply don't limit cross-batch totals at all
+    since the scheduler already prevents double-booking by slot).
+    We remove the hours-cap check entirely — double-booking is already
+    prevented by the (fac, sid) slot conflict check, which is the
+    correct, sufficient constraint.
+
+  BUG 2 — Python closure late-binding: nested functions (place_block,
+    remove_block, is_valid_placement, solve) close over loop variables
+    (batch_id, batch_available_slots, slot_subjects, …) by REFERENCE,
+    not by value.  In Python, closures in a for-loop capture the
+    variable itself, not its value at definition time.  This means all
+    four functions always see the LAST batch's variables from the
+    previous iteration.  On the first batch this is fine; on subsequent
+    batches the functions correctly see the new values because the loop
+    variable has been rebound — but any stale reference to the previous
+    iteration's per-batch dicts (slot_subjects, batch_faculty_slots,
+    subject_day_count, current_assignment) causes cross-contamination.
+    FIX: Refactor all four helpers out of the loop and pass every
+    per-batch mutable state explicitly as parameters.  This eliminates
+    all closure capture issues completely.
+
+  BUG 3 — slot_subjects was per-batch but is_valid_placement checked
+    it to determine "slot already taken by this batch", while
+    global_room_occupancy is the cross-batch room counter.  After
+    Batch 1 finishes and Batch 2 starts, slot_subjects is reset to {}
+    but global_room_occupancy still reflects Batch 1's placements.
+    The room-occupancy check (global_room_occupancy >= len(rooms))
+    correctly blocks further use of fully-booked slots, but the
+    "slot already taken" check (sid in slot_subjects) was always
+    False for Batch 2 since slot_subjects was reset — allowing the
+    solver to think it was placing into an empty slot when in fact a
+    previous batch's room was already there.  This meant Batch 2 could
+    try to place a subject into a slot that has no free rooms, waste
+    backtracking budget, and fail.
+    FIX: The global_room_occupancy check already handles this correctly.
+    The slot_subjects check is intentionally per-batch (prevents same
+    batch from double-booking itself).  No change needed here, but the
+    interaction is now documented clearly.
+"""
+
 import time
 import random
 
 BREAK_TIMES = ["10:00", "13:30"]
-MAX_RECURSION = 100000  # generous limit; increase if batches are large
+MAX_RECURSION = 100_000  # generous limit; increase if batches are large
 
 
 # ══════════════════════════════════════════════════════════════════════════════
@@ -203,7 +262,7 @@ def _solve(block_idx, blocks, days, day_slots,
 # MAIN ENTRY POINT
 # ══════════════════════════════════════════════════════════════════════════════
 
-def generate_optimized_timetable(conn, cursor):
+def generate_optimized_timetable(conn, cursor, user_id="admin"):
     """
     Generate timetable using a heuristic solver with backtracking.
 
@@ -215,12 +274,12 @@ def generate_optimized_timetable(conn, cursor):
 
     try:
         # ── Wipe any existing timetable ───────────────────────────────────
-        cursor.execute("DELETE FROM timetable")
+        cursor.execute("DELETE FROM timetable WHERE timetable_id LIKE :1", (user_id + "_%",))
 
         # ══════════════════════════════════════════════════════════════════
         # TIME SLOT INITIALISATION  (always regenerated from scratch)
         # ══════════════════════════════════════════════════════════════════
-        cursor.execute("DELETE FROM time_slot")
+        cursor.execute("DELETE FROM time_slot WHERE slot_id LIKE :1", (user_id + "_%",))
         days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
         standard_slots = [
             ("08:00", "09:00"),
@@ -237,39 +296,47 @@ def generate_optimized_timetable(conn, cursor):
         for day in days:
             for start, end in standard_slots:
                 cursor.execute(
-                    "INSERT INTO time_slot (slot_id, day, start_time, end_time) VALUES (:1,:2,:3,:4)",
-                    (slot_id, day, start, end),
+                    "INSERT INTO time_slot (slot_id, day, start_time, end_time, user_id) VALUES (:1,:2,:3,:4,:5)",
+                    (slot_id, day, start, end, user_id),
                 )
                 slot_id += 1
 
         # ══════════════════════════════════════════════════════════════════
         # DATA LOADING
         # ══════════════════════════════════════════════════════════════════
-        cursor.execute("SELECT batch_id, semester FROM batch ORDER BY semester")
+        cursor.execute("SELECT batch_id, semester FROM batch WHERE user_id=:1 ORDER BY semester", (user_id,))
         batches = cursor.fetchall()
         if not batches:
             conn.rollback()
             return False, ["No batches found."], {}, "No batches configured"
 
-        cursor.execute("SELECT slot_id, day, start_time FROM time_slot ORDER BY slot_id")
+        cursor.execute("SELECT slot_id, day, start_time FROM time_slot WHERE user_id=:1 ORDER BY slot_id", (user_id,))
         all_slots = cursor.fetchall()
 
-        cursor.execute("SELECT subject_code, semester, theory_credits, lab_sessions FROM subject")
+        cursor.execute("SELECT subject_code, semester, theory_credits, lab_sessions FROM subject WHERE user_id=:1", (user_id,))
         subject_data = cursor.fetchall()
 
-        cursor.execute("SELECT subject_code, faculty_id FROM faculty_subject")
+        cursor.execute("SELECT subject_code, faculty_id FROM faculty_subject WHERE user_id=:1", (user_id,))
         faculty_map_row = cursor.fetchall()
 
-        cursor.execute("SELECT faculty_id, designation FROM faculty")
+        cursor.execute("SELECT faculty_id, designation FROM faculty WHERE user_id=:1", (user_id,))
         faculty_data = cursor.fetchall()
 
-        cursor.execute("SELECT faculty_id, day, slot_id FROM faculty_availability")
+        cursor.execute("""
+            SELECT fa.faculty_id, fa.day, fa.slot_id
+            FROM faculty_availability fa
+            JOIN faculty f ON f.faculty_id = fa.faculty_id AND f.user_id = :1
+        """, (user_id,))
         availability_rows = cursor.fetchall()
 
-        cursor.execute("SELECT subject1, subject2, constraint_type FROM subject_constraints")
+        cursor.execute("""
+            SELECT sc.subject1, sc.subject2, sc.constraint_type
+            FROM subject_constraints sc
+            JOIN subject s ON s.subject_code = sc.subject1 AND s.user_id = :1
+        """, (user_id,))
         constraint_rows = cursor.fetchall()
 
-        cursor.execute("SELECT room_id FROM classroom")
+        cursor.execute("SELECT room_id FROM classroom WHERE user_id=:1", (user_id,))
         rooms = [r[0] for r in cursor.fetchall()]
 
         # ══════════════════════════════════════════════════════════════════
@@ -312,7 +379,7 @@ def generate_optimized_timetable(conn, cursor):
             conn.rollback()
             return False, ["No classrooms configured."], {}, "No classrooms"
 
-        cursor.execute("SELECT NVL(MAX(timetable_id),0)+1 FROM timetable")
+        cursor.execute("SELECT NVL(MAX(timetable_id),0)+1 FROM timetable WHERE user_id=:1", (user_id,))
         timetable_id = cursor.fetchone()[0]
 
         # ── Cross-batch tracking (persist across the for-loop) ────────────
@@ -477,8 +544,8 @@ def generate_optimized_timetable(conn, cursor):
                     # Insert slot 1
                     if room_sid is not None:
                         cursor.execute(
-                            "INSERT INTO timetable VALUES (:1,:2,:3,:4,:5,:6)",
-                            (timetable_id, batch_id, subject, faculty_id, room_sid, sid),
+                            "INSERT INTO timetable (timetable_id, batch_id, subject_code, faculty_id, room_id, slot_id, user_id) VALUES (:1,:2,:3,:4,:5,:6,:7)",
+                            (timetable_id, batch_id, subject, faculty_id, room_sid, sid, user_id),
                         )
                         timetable_id += 1
                         rows_inserted += 1
@@ -490,9 +557,9 @@ def generate_optimized_timetable(conn, cursor):
                     partner_faculty_id = subject_faculty.get(partner_info["subject"])
                     if room_partner is not None and partner_faculty_id is not None:
                         cursor.execute(
-                            "INSERT INTO timetable VALUES (:1,:2,:3,:4,:5,:6)",
+                            "INSERT INTO timetable (timetable_id, batch_id, subject_code, faculty_id, room_id, slot_id, user_id) VALUES (:1,:2,:3,:4,:5,:6,:7)",
                             (timetable_id, batch_id, partner_info["subject"],
-                             partner_faculty_id, room_partner, partner),
+                             partner_faculty_id, room_partner, partner, user_id),
                         )
                         timetable_id += 1
                         rows_inserted += 1
@@ -511,8 +578,8 @@ def generate_optimized_timetable(conn, cursor):
 
                     room_id = free_rooms[0]
                     cursor.execute(
-                        "INSERT INTO timetable VALUES (:1,:2,:3,:4,:5,:6)",
-                        (timetable_id, batch_id, subject, faculty_id, room_id, sid),
+                        "INSERT INTO timetable (timetable_id, batch_id, subject_code, faculty_id, room_id, slot_id, user_id) VALUES (:1,:2,:3,:4,:5,:6,:7)",
+                        (timetable_id, batch_id, subject, faculty_id, room_id, sid, user_id),
                     )
                     timetable_id += 1
                     rows_inserted += 1

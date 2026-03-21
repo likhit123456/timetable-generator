@@ -1,50 +1,105 @@
 from flask import Flask, jsonify, request, render_template, session, redirect, url_for
 import oracledb
-import sys
+import hashlib
 import os
+import sys
 import functools
 from pathlib import Path
 
-# Add parent directory to path to import generator
 sys.path.insert(0, str(Path(__file__).parent.parent))
 from generator.timetable_engine import generate_optimized_timetable
 from database.db_setup import get
 
 app = Flask(__name__)
-# Secret key for session signing — set via env var in production
-app.secret_key = os.environ.get("TIMETABLE_SECRET", "tms-dev-secret-likhit-jayanth-2024")
+app.secret_key = os.environ.get("TIMETABLE_SECRET", "LIK-JAY-ARE-THE-CREATER-OF-THIS-TIMETABLE-APP")
 
 BREAK_TIMES = ["10:00", "13:30"]
 VALID_DAYS  = ["Mon", "Tue", "Wed", "Thu", "Fri"]
 
-# Hardcoded credentials — replace with DB-backed auth if needed
-USERS = {
-    "admin":   "admin123",
-    "likhit":  "likhit123",
-    "jayanth": "jayanth123",
-}
 
-# ─────────────────────────────────────────
-# HELPER FUNCTIONS
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+# UTILITIES
+# ═══════════════════════════════════════════════════════════════════
+
+def uid():
+    """Logged-in username — used to scope every DB query."""
+    return session.get("username", "__unknown__")
+
+
+def hash_pw(password: str) -> str:
+    return hashlib.sha256(password.encode()).hexdigest()
+
+
 def validate_json(required_keys):
     data = request.get_json(silent=True)
     if not data:
         return False, (jsonify({"error": "Request body must be JSON."}), 400)
-    missing_keys = [key for key in required_keys if key not in data]
-    if missing_keys:
-        return False, (jsonify({"error": f"Missing required keys: {', '.join(missing_keys)}"}), 400)
+    missing = [k for k in required_keys if k not in data]
+    if missing:
+        return False, (jsonify({"error": f"Missing required keys: {', '.join(missing)}"}), 400)
     return True, data
 
 
 def api_error(message, status_code=400, **extra):
-    payload = {"error": message}
-    payload.update(extra)
-    return jsonify(payload), status_code
+    return jsonify({"error": message, **extra}), status_code
+
+
+def constraint_id(s1, s2, ctype):
+    return f"{s1}::{s2}::{ctype}"
+
+
+def parse_constraint_id(cid):
+    parts = str(cid).split("::")
+    return (parts[0], parts[1], parts[2]) if len(parts) == 3 else None
+
+
+def ensure_schema(cur):
+    """Ensure app_users table exists. All other tables already exist in the DB."""
+    try:
+        cur.execute("""
+            CREATE TABLE app_users (
+                username   VARCHAR2(50)  NOT NULL,
+                password   VARCHAR2(64)  NOT NULL,
+                full_name  VARCHAR2(100),
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                CONSTRAINT pk_app_users PRIMARY KEY (username)
+            )
+        """)
+    except oracledb.DatabaseError as e:
+        if getattr(e.args[0] if e.args else None, "code", None) != 955:
+            raise
+
+
+def generation_prerequisites(cur, user_id):
+    blockers = []
+    for tbl, pk_col, label in [
+        ("batch",     "batch_id",     "batches"),
+        ("subject",   "subject_code", "subjects"),
+        ("faculty",   "faculty_id",   "faculty"),
+        ("classroom", "room_id",      "classrooms"),
+    ]:
+        cur.execute(
+            f"SELECT COUNT(*) FROM {tbl} WHERE user_id=:1", (user_id,)
+        )
+        if cur.fetchone()[0] == 0:
+            blockers.append(f"No {label} configured.")
+
+    cur.execute("""
+        SELECT s.subject_code
+        FROM subject s
+        LEFT JOIN faculty_subject fs
+               ON fs.subject_code = s.subject_code
+              AND fs.user_id = :1
+        WHERE s.user_id = :1 AND fs.faculty_id IS NULL
+        ORDER BY s.subject_code
+    """, (user_id,))
+    unassigned = [r[0] for r in cur.fetchall()]
+    if unassigned:
+        blockers.append("Unassigned subjects: " + ", ".join(unassigned))
+    return blockers
 
 
 def login_required(f):
-    """Decorator — redirects to /login for browser requests, returns 401 for API calls."""
     @functools.wraps(f)
     def decorated(*args, **kwargs):
         if not session.get("logged_in"):
@@ -55,88 +110,29 @@ def login_required(f):
     return decorated
 
 
-def ensure_supporting_tables(cur):
-    """Create optional support tables if they do not already exist."""
-    ddl_statements = [
-        """
-        CREATE TABLE subject_constraints (
-            subject1 VARCHAR2(20) NOT NULL,
-            subject2 VARCHAR2(20) NOT NULL,
-            constraint_type VARCHAR2(30) NOT NULL,
-            CONSTRAINT pk_subject_constraints PRIMARY KEY (subject1, subject2, constraint_type)
-        )
-        """,
-        """
-        CREATE TABLE faculty_availability (
-            faculty_id NUMBER NOT NULL,
-            day VARCHAR2(3) NOT NULL,
-            slot_id NUMBER NOT NULL,
-            CONSTRAINT pk_faculty_availability PRIMARY KEY (faculty_id, day, slot_id)
-        )
-        """
-    ]
-    for ddl in ddl_statements:
+@app.before_request
+def guard():
+    public = {"/api/login", "/api/signup", "/login"}
+    if request.path in public:
+        return
+    if not session.get("logged_in"):
+        if request.path.startswith("/api/"):
+            return jsonify({"error": "Unauthorised. Please log in."}), 401
+        return redirect(url_for("login_page"))
+    if request.path.startswith("/api/"):
         try:
-            cur.execute(ddl)
-        except oracledb.DatabaseError as e:
-            err = e.args[0] if e.args else None
-            if getattr(err, "code", None) != 955:
-                raise
+            with get() as conn:
+                with conn.cursor() as cur:
+                    ensure_schema(cur)
+                conn.commit()
+        except Exception:
+            pass
 
 
-def constraint_id(subject1, subject2, ctype):
-    return f"{subject1}::{subject2}::{ctype}"
-
-
-def parse_constraint_id(cid):
-    parts = str(cid).split("::")
-    if len(parts) != 3:
-        return None
-    return parts[0], parts[1], parts[2]
-
-
-def generation_prerequisites(cur):
-    """
-    Check mandatory data exists before generation.
-    NOTE: time_slot is intentionally NOT checked — the engine repopulates it
-    on every run (DELETE + INSERT), so checking beforehand would block a
-    fresh database that has never been generated.
-    """
-    blockers = []
-
-    cur.execute("SELECT COUNT(*) FROM batch")
-    if cur.fetchone()[0] == 0:
-        blockers.append("No batches configured.")
-
-    cur.execute("SELECT COUNT(*) FROM subject")
-    if cur.fetchone()[0] == 0:
-        blockers.append("No subjects configured.")
-
-    cur.execute("SELECT COUNT(*) FROM faculty")
-    if cur.fetchone()[0] == 0:
-        blockers.append("No faculty configured.")
-
-    cur.execute("SELECT COUNT(*) FROM classroom")
-    if cur.fetchone()[0] == 0:
-        blockers.append("No classrooms configured.")
-
-    cur.execute("""
-        SELECT s.subject_code
-        FROM subject s
-        LEFT JOIN faculty_subject fs ON fs.subject_code = s.subject_code
-        WHERE fs.faculty_id IS NULL
-        ORDER BY s.subject_code
-    """)
-    unassigned_subjects = [r[0] for r in cur.fetchall()]
-    if unassigned_subjects:
-        blockers.append("Unassigned subjects: " + ", ".join(unassigned_subjects))
-
-    return blockers
-
-
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
 # AUTH ROUTES
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/login")
 def login_page():
     if session.get("logged_in"):
@@ -144,23 +140,70 @@ def login_page():
     return render_template("login.html")
 
 
-@app.route("/api/login", methods=["POST"])
-def api_login():
-    data = request.get_json(silent=True)
-    if not data:
-        return jsonify({"error": "Request body must be JSON."}), 400
-    username = str(data.get("username", "")).strip().lower()
-    password = str(data.get("password", ""))
+@app.route("/api/signup", methods=["POST"])
+def api_signup():
+    data = request.get_json(silent=True) or {}
+    username  = str(data.get("username",  "")).strip().lower()
+    password  = str(data.get("password",  ""))
+    full_name = str(data.get("full_name", "")).strip()
+
     if not username or not password:
         return jsonify({"error": "Username and password are required."}), 400
-    # Check credentials
-    expected = USERS.get(username)
-    if expected and expected == password:
-        session["logged_in"] = True
-        session["username"]  = username
-        session.permanent    = True
+    if len(username) < 3:
+        return jsonify({"error": "Username must be at least 3 characters."}), 400
+    if len(username) > 50:
+        return jsonify({"error": "Username must be 50 characters or fewer."}), 400
+    if not username.replace("_", "").replace("-", "").isalnum():
+        return jsonify({"error": "Username may only contain letters, numbers, hyphens and underscores."}), 400
+    if len(password) < 6:
+        return jsonify({"error": "Password must be at least 6 characters."}), 400
+
+    try:
+        with get() as conn:
+            with conn.cursor() as cur:
+                ensure_schema(cur)
+                cur.execute("SELECT 1 FROM app_users WHERE username=:1", (username,))
+                if cur.fetchone():
+                    return jsonify({"error": "Username already taken."}), 409
+                cur.execute(
+                    "INSERT INTO app_users (username, password, full_name) VALUES (:1,:2,:3)",
+                    (username, hash_pw(password), full_name or username)
+                )
+            conn.commit()
+        session.update(logged_in=True, username=username,
+                       full_name=full_name or username, permanent=True)
         return jsonify({"success": True, "username": username})
-    return jsonify({"error": "Invalid username or password."}), 401
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/login", methods=["POST"])
+def api_login():
+    data = request.get_json(silent=True) or {}
+    username = str(data.get("username", "")).strip().lower()
+    password = str(data.get("password", ""))
+
+    if not username or not password:
+        return jsonify({"error": "Username and password are required."}), 400
+
+    try:
+        with get() as conn:
+            with conn.cursor() as cur:
+                ensure_schema(cur)
+                cur.execute(
+                    "SELECT password, full_name FROM app_users WHERE username=:1",
+                    (username,)
+                )
+                row = cur.fetchone()
+        if not row:
+            return jsonify({"error": "No account found with that username."}), 401
+        if row[0] != hash_pw(password):
+            return jsonify({"error": "Incorrect password."}), 401
+        session.update(logged_in=True, username=username,
+                       full_name=row[1] or username, permanent=True)
+        return jsonify({"success": True, "username": username})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/logout", methods=["POST"])
@@ -169,68 +212,126 @@ def api_logout():
     return jsonify({"success": True})
 
 
-@app.before_request
-def require_login():
-    """Block all API routes (except /api/login) when not logged in."""
-    public = {"/api/login", "/login"}
-    if request.path in public:
-        return
-    if request.path.startswith("/api/") and not session.get("logged_in"):
-        return jsonify({"error": "Unauthorised. Please log in."}), 401
+@app.route("/api/health", methods=["GET"])
+def health():
+    try:
+        with get() as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1 FROM DUAL")
+        return jsonify({"status": "ok"})
+    except Exception as e:
+        return jsonify({"status": "error", "detail": str(e)}), 503
 
 
-# ─────────────────────────────────────────
-# HOME  (protected)
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+# HOME
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/")
 @login_required
 def index():
     return render_template("index.html")
 
 
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
 # FACULTY
-# ─────────────────────────────────────────
+# faculty(FACULTY_ID NOT NULL NUMBER, FACULTY_NAME, INITIALS,
+#         WORK_LOAD, DESIGNATION, USER_ID)
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/faculty", methods=["GET"])
 def get_faculty():
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT faculty_id, faculty_name, initials, designation FROM faculty ORDER BY faculty_id")
+                cur.execute(
+                    "SELECT faculty_id, faculty_name, initials, designation "
+                    "FROM faculty WHERE user_id=:1 ORDER BY faculty_id",
+                    (uid(),)
+                )
                 rows = cur.fetchall()
-                return jsonify([{"faculty_id": r[0], "faculty_name": r[1], "initials": r[2], "designation": r[3]} for r in rows])
+        return jsonify([
+            {"faculty_id": r[0], "faculty_name": r[1],
+             "initials": r[2], "designation": r[3]}
+            for r in rows
+        ])
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/faculty", methods=["POST"])
 def add_faculty():
-    is_valid, result = validate_json(["faculty_id", "faculty_name", "initials", "designation"])
-    if not is_valid:
+    ok, result = validate_json(["faculty_id", "faculty_name", "initials", "designation"])
+    if not ok:
         return result
     d = result
 
-    valid_designations = {"Professor", "Associate Professor", "Assistant Professor"}
-    if d["designation"] not in valid_designations:
-        return api_error(f"Invalid designation. Must be one of: {', '.join(valid_designations)}")
-
+    valid_desig = {"Professor", "Associate Professor", "Assistant Professor"}
+    if d["designation"] not in valid_desig:
+        return api_error(f"designation must be one of: {', '.join(valid_desig)}")
     try:
-        faculty_id = int(d["faculty_id"])
+        fid = int(d["faculty_id"])
     except (ValueError, TypeError):
-        return api_error("faculty_id must be a valid integer.")
+        return api_error("faculty_id must be an integer.")
+
+    name     = str(d["faculty_name"]).strip()
+    initials = str(d["initials"]).strip().upper()
+    if not name or not initials:
+        return api_error("faculty_name and initials cannot be empty.")
 
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM faculty WHERE faculty_id = :1", (faculty_id,))
-                if cur.fetchone():
-                    return jsonify({"error": "Faculty ID already exists!"}), 400
+                # Check duplicate only within THIS user's data
                 cur.execute(
-                    "INSERT INTO faculty (faculty_id, faculty_name, initials, designation) VALUES (:1,:2,:3,:4)",
-                    (faculty_id, d["faculty_name"], d["initials"], d["designation"])
+                    "SELECT 1 FROM faculty WHERE faculty_id=:1 AND user_id=:2",
+                    (fid, uid())
+                )
+                if cur.fetchone():
+                    return api_error("Faculty ID already exists.", 400)
+                cur.execute(
+                    "INSERT INTO faculty "
+                    "(faculty_id, faculty_name, initials, designation, user_id) "
+                    "VALUES (:1,:2,:3,:4,:5)",
+                    (fid, name, initials, d["designation"], uid())
                 )
             conn.commit()
-            return jsonify({"message": "Faculty added successfully!"})
+        return jsonify({"message": "Faculty added successfully!"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/faculty/<int:faculty_id>", methods=["PUT"])
+def update_faculty(faculty_id):
+    ok, result = validate_json(["faculty_name", "initials", "designation"])
+    if not ok:
+        return result
+    d = result
+
+    valid_desig = {"Professor", "Associate Professor", "Assistant Professor"}
+    if d["designation"] not in valid_desig:
+        return api_error("Invalid designation.")
+    name     = str(d["faculty_name"]).strip()
+    initials = str(d["initials"]).strip().upper()
+    if not name or not initials:
+        return api_error("faculty_name and initials cannot be empty.")
+
+    try:
+        with get() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM faculty WHERE faculty_id=:1 AND user_id=:2",
+                    (faculty_id, uid())
+                )
+                if not cur.fetchone():
+                    return api_error("Faculty not found.", 404)
+                cur.execute(
+                    "UPDATE faculty SET faculty_name=:1, initials=:2, designation=:3 "
+                    "WHERE faculty_id=:4 AND user_id=:5",
+                    (name, initials, d["designation"], faculty_id, uid())
+                )
+            conn.commit()
+        return jsonify({"message": "Faculty updated successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -240,201 +341,290 @@ def delete_faculty(faculty_id):
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM faculty WHERE faculty_id = :1", (faculty_id,))
-                if not cur.fetchone():
-                    return jsonify({"error": "Faculty not found!"}), 404
-                ensure_supporting_tables(cur)
-                cur.execute("DELETE FROM timetable WHERE faculty_id = :1", (faculty_id,))
-                cur.execute("DELETE FROM faculty_subject WHERE faculty_id = :1", (faculty_id,))
-                cur.execute("DELETE FROM faculty_availability WHERE faculty_id = :1", (faculty_id,))
-                cur.execute("DELETE FROM faculty WHERE faculty_id = :1", (faculty_id,))
-            conn.commit()
-            return jsonify({"message": "Faculty deleted successfully!"})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-# ─────────────────────────────────────────
-# SUBJECT
-
-@app.route("/api/faculty/<int:faculty_id>", methods=["PUT"])
-def update_faculty(faculty_id):
-    is_valid, result = validate_json(["faculty_name", "initials", "designation"])
-    if not is_valid:
-        return result
-    d = result
-    valid_designations = {"Professor", "Associate Professor", "Assistant Professor"}
-    if d["designation"] not in valid_designations:
-        return api_error("Invalid designation.")
-    name     = str(d["faculty_name"]).strip()
-    initials = str(d["initials"]).strip().upper()
-    if not name or not initials:
-        return api_error("Name and initials cannot be empty.")
-    try:
-        with get() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM faculty WHERE faculty_id = :1", (faculty_id,))
+                cur.execute(
+                    "SELECT 1 FROM faculty WHERE faculty_id=:1 AND user_id=:2",
+                    (faculty_id, uid())
+                )
                 if not cur.fetchone():
                     return api_error("Faculty not found.", 404)
                 cur.execute(
-                    "UPDATE faculty SET faculty_name=:1, initials=:2, designation=:3 WHERE faculty_id=:4",
-                    (name, initials, d["designation"], faculty_id)
+                    "DELETE FROM timetable WHERE faculty_id=:1 AND user_id=:2",
+                    (faculty_id, uid())
+                )
+                cur.execute(
+                    "DELETE FROM faculty_subject WHERE faculty_id=:1 AND user_id=:2",
+                    (faculty_id, uid())
+                )
+                cur.execute(
+                    "DELETE FROM faculty_availability WHERE faculty_id=:1",
+                    (faculty_id,)
+                )
+                cur.execute(
+                    "DELETE FROM faculty WHERE faculty_id=:1 AND user_id=:2",
+                    (faculty_id, uid())
                 )
             conn.commit()
-        return jsonify({"message": "Faculty updated successfully!"})
+        return jsonify({"message": "Faculty deleted successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+# SUBJECT
+# subject(SUBJECT_CODE NOT NULL VARCHAR2(10), SUBJECT_NAME,
+#         SEMESTER, THEORY_CREDITS, LAB_SESSIONS, USER_ID)
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/subject", methods=["GET"])
 def get_subjects():
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT subject_code, subject_name, semester, theory_credits, lab_sessions FROM subject ORDER BY semester")
+                cur.execute(
+                    "SELECT subject_code, subject_name, semester, "
+                    "theory_credits, lab_sessions "
+                    "FROM subject WHERE user_id=:1 ORDER BY semester",
+                    (uid(),)
+                )
                 rows = cur.fetchall()
-                return jsonify([{"subject_code": r[0], "subject_name": r[1], "semester": r[2], "theory_credits": r[3], "lab_sessions": r[4]} for r in rows])
+        return jsonify([
+            {"subject_code": r[0], "subject_name": r[1], "semester": r[2],
+             "theory_credits": r[3], "lab_sessions": r[4]}
+            for r in rows
+        ])
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/subject", methods=["POST"])
 def add_subject():
-    is_valid, result = validate_json(["subject_code", "subject_name", "semester", "theory_credits", "lab_sessions"])
-    if not is_valid:
+    ok, result = validate_json(
+        ["subject_code", "subject_name", "semester", "theory_credits", "lab_sessions"]
+    )
+    if not ok:
         return result
     d = result
 
     try:
-        code = str(d["subject_code"]).upper().strip()
-        semester = int(d["semester"])
-        theory_credits = int(d["theory_credits"])
-        lab_sessions = int(d["lab_sessions"])
+        code   = str(d["subject_code"]).strip().upper()
+        name   = str(d["subject_name"]).strip()
+        sem    = int(d["semester"])
+        theory = int(d["theory_credits"])
+        lab    = int(d["lab_sessions"])
     except (ValueError, TypeError):
-        return jsonify({"error": "Invalid data types for numeric fields."}), 400
+        return api_error("semester, theory_credits, lab_sessions must be integers.")
 
-    if not (1 <= semester <= 8):
-        return jsonify({"error": "Semester must be between 1 and 8"}), 400
-    if theory_credits < 0 or lab_sessions < 0:
-        return jsonify({"error": "Credits/sessions cannot be negative"}), 400
-    if theory_credits == 0 and lab_sessions == 0:
-        return jsonify({"error": "Subject must have at least one theory credit or lab session"}), 400
+    if not code or not name:
+        return api_error("subject_code and subject_name cannot be empty.")
+    if len(code) > 10:
+        return api_error("subject_code must be 10 characters or fewer.")
+    if not (1 <= sem <= 8):
+        return api_error("Semester must be between 1 and 8.")
+    if theory < 0 or lab < 0:
+        return api_error("Credits and sessions cannot be negative.")
+    if theory == 0 and lab == 0:
+        return api_error("Subject must have at least one theory credit or lab session.")
 
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM subject WHERE subject_code = :1", (code,))
-                if cur.fetchone():
-                    return jsonify({"error": "Subject already exists!"}), 400
                 cur.execute(
-                    "INSERT INTO subject (subject_code, subject_name, semester, theory_credits, lab_sessions) VALUES (:1,:2,:3,:4,:5)",
-                    (code, d["subject_name"], semester, theory_credits, lab_sessions)
+                    "SELECT 1 FROM subject WHERE subject_code=:1 AND user_id=:2",
+                    (code, uid())
+                )
+                if cur.fetchone():
+                    return api_error("Subject code already exists.", 400)
+                cur.execute(
+                    "INSERT INTO subject "
+                    "(subject_code, subject_name, semester, theory_credits, lab_sessions, user_id) "
+                    "VALUES (:1,:2,:3,:4,:5,:6)",
+                    (code, name, sem, theory, lab, uid())
                 )
             conn.commit()
-            return jsonify({"message": "Subject added successfully!"})
+        return jsonify({"message": "Subject added successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
-
-@app.route("/api/subject/<subject_code>", methods=["DELETE"])
-def delete_subject(subject_code):
-    try:
-        subject_code = str(subject_code).upper()
-        with get() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM subject WHERE subject_code = :1", (subject_code,))
-                if not cur.fetchone():
-                    return jsonify({"error": "Subject not found!"}), 404
-                ensure_supporting_tables(cur)
-                cur.execute("DELETE FROM timetable WHERE subject_code = :1", (subject_code,))
-                cur.execute("DELETE FROM faculty_subject WHERE subject_code = :1", (subject_code,))
-                cur.execute("DELETE FROM subject_constraints WHERE subject1 = :1 OR subject2 = :1", (subject_code,))
-                cur.execute("DELETE FROM subject WHERE subject_code = :1", (subject_code,))
-            conn.commit()
-            return jsonify({"message": "Subject deleted successfully!"})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-# ─────────────────────────────────────────
-# CLASSROOM
 
 @app.route("/api/subject/<subject_code>", methods=["PUT"])
 def update_subject(subject_code):
-    is_valid, result = validate_json(["subject_name", "semester", "theory_credits", "lab_sessions"])
-    if not is_valid:
+    ok, result = validate_json(
+        ["subject_name", "semester", "theory_credits", "lab_sessions"]
+    )
+    if not ok:
         return result
     d = result
+
     try:
         code   = str(subject_code).strip().upper()
         name   = str(d["subject_name"]).strip()
         sem    = int(d["semester"])
         theory = int(d["theory_credits"])
         lab    = int(d["lab_sessions"])
-        if not name:
-            return api_error("Subject name cannot be empty.")
-        if not (1 <= sem <= 8):
-            return api_error("Semester must be 1–8.")
-        if theory < 0 or lab < 0:
-            return api_error("Credits/sessions cannot be negative.")
-        if theory == 0 and lab == 0:
-            return api_error("Subject must have at least one theory credit or lab session.")
+    except (ValueError, TypeError):
+        return api_error("semester, theory_credits, lab_sessions must be integers.")
+
+    if not name:
+        return api_error("subject_name cannot be empty.")
+    if not (1 <= sem <= 8):
+        return api_error("Semester must be between 1 and 8.")
+    if theory < 0 or lab < 0:
+        return api_error("Credits and sessions cannot be negative.")
+    if theory == 0 and lab == 0:
+        return api_error("Subject must have at least one theory credit or lab session.")
+
+    try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM subject WHERE subject_code = :1", (code,))
+                cur.execute(
+                    "SELECT 1 FROM subject WHERE subject_code=:1 AND user_id=:2",
+                    (code, uid())
+                )
                 if not cur.fetchone():
                     return api_error("Subject not found.", 404)
                 cur.execute(
-                    "UPDATE subject SET subject_name=:1, semester=:2, theory_credits=:3, lab_sessions=:4 WHERE subject_code=:5",
-                    (name, sem, theory, lab, code)
+                    "UPDATE subject SET subject_name=:1, semester=:2, "
+                    "theory_credits=:3, lab_sessions=:4 "
+                    "WHERE subject_code=:5 AND user_id=:6",
+                    (name, sem, theory, lab, code, uid())
                 )
             conn.commit()
         return jsonify({"message": "Subject updated successfully!"})
-    except (ValueError, TypeError):
-        return api_error("semester, theory_credits, and lab_sessions must be integers.")
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
+@app.route("/api/subject/<subject_code>", methods=["DELETE"])
+def delete_subject(subject_code):
+    code = str(subject_code).strip().upper()
+    try:
+        with get() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM subject WHERE subject_code=:1 AND user_id=:2",
+                    (code, uid())
+                )
+                if not cur.fetchone():
+                    return api_error("Subject not found.", 404)
+                cur.execute(
+                    "DELETE FROM timetable WHERE subject_code=:1 AND user_id=:2",
+                    (code, uid())
+                )
+                cur.execute(
+                    "DELETE FROM faculty_subject WHERE subject_code=:1 AND user_id=:2",
+                    (code, uid())
+                )
+                cur.execute(
+                    "DELETE FROM subject_constraints WHERE subject1=:1 OR subject2=:1",
+                    (code,)
+                )
+                cur.execute(
+                    "DELETE FROM subject WHERE subject_code=:1 AND user_id=:2",
+                    (code, uid())
+                )
+            conn.commit()
+        return jsonify({"message": "Subject deleted successfully!"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# ═══════════════════════════════════════════════════════════════════
+# CLASSROOM
+# classroom(ROOM_ID NOT NULL NUMBER, ROOM_NUMBER, CAPACITY, USER_ID)
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/classroom", methods=["GET"])
 def get_classrooms():
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT room_id, room_number, capacity FROM classroom ORDER BY room_id")
+                cur.execute(
+                    "SELECT room_id, room_number, capacity "
+                    "FROM classroom WHERE user_id=:1 ORDER BY room_id",
+                    (uid(),)
+                )
                 rows = cur.fetchall()
-                return jsonify([{"room_id": r[0], "room_number": r[1], "capacity": r[2]} for r in rows])
+        return jsonify([
+            {"room_id": r[0], "room_number": r[1], "capacity": r[2]}
+            for r in rows
+        ])
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/classroom", methods=["POST"])
 def add_classroom():
-    is_valid, result = validate_json(["room_id", "room_number", "capacity"])
-    if not is_valid:
+    ok, result = validate_json(["room_id", "room_number", "capacity"])
+    if not ok:
         return result
     d = result
 
     try:
-        room_id = int(d["room_id"])
+        rid      = int(d["room_id"])
         capacity = int(d["capacity"])
+        room_no  = str(d["room_number"]).strip()
     except (ValueError, TypeError):
-        return jsonify({"error": "room_id and capacity must be valid integers"}), 400
+        return api_error("room_id and capacity must be integers.")
 
+    if not room_no:
+        return api_error("room_number cannot be empty.")
     if capacity <= 0:
-        return jsonify({"error": "Capacity must be a positive number"}), 400
+        return api_error("Capacity must be a positive integer.")
 
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM classroom WHERE room_id = :1", (room_id,))
+                cur.execute(
+                    "SELECT 1 FROM classroom WHERE room_id=:1 AND user_id=:2",
+                    (rid, uid())
+                )
                 if cur.fetchone():
-                    return jsonify({"error": "Room ID already exists!"}), 400
-                cur.execute("INSERT INTO classroom VALUES (:1,:2,:3)", (room_id, d["room_number"], capacity))
+                    return api_error("Room ID already exists.", 400)
+                cur.execute(
+                    "INSERT INTO classroom (room_id, room_number, capacity, user_id) "
+                    "VALUES (:1,:2,:3,:4)",
+                    (rid, room_no, capacity, uid())
+                )
             conn.commit()
-            return jsonify({"message": "Classroom added successfully!"})
+        return jsonify({"message": "Classroom added successfully!"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/classroom/<int:room_id>", methods=["PUT"])
+def update_classroom(room_id):
+    ok, result = validate_json(["room_number", "capacity"])
+    if not ok:
+        return result
+    d = result
+
+    try:
+        room_no  = str(d["room_number"]).strip()
+        capacity = int(d["capacity"])
+    except (ValueError, TypeError):
+        return api_error("capacity must be an integer.")
+
+    if not room_no:
+        return api_error("room_number cannot be empty.")
+    if capacity <= 0:
+        return api_error("Capacity must be a positive integer.")
+
+    try:
+        with get() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM classroom WHERE room_id=:1 AND user_id=:2",
+                    (room_id, uid())
+                )
+                if not cur.fetchone():
+                    return api_error("Classroom not found.", 404)
+                cur.execute(
+                    "UPDATE classroom SET room_number=:1, capacity=:2 "
+                    "WHERE room_id=:3 AND user_id=:4",
+                    (room_no, capacity, room_id, uid())
+                )
+            conn.commit()
+        return jsonify({"message": "Classroom updated successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -444,104 +634,111 @@ def delete_classroom(room_id):
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM classroom WHERE room_id = :1", (room_id,))
-                if not cur.fetchone():
-                    return jsonify({"error": "Classroom not found!"}), 404
-                cur.execute("DELETE FROM timetable WHERE room_id = :1", (room_id,))
-                cur.execute("DELETE FROM classroom WHERE room_id = :1", (room_id,))
-            conn.commit()
-            return jsonify({"message": "Classroom deleted successfully!"})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-# ─────────────────────────────────────────
-# TIME SLOT
-
-@app.route("/api/classroom/<int:room_id>", methods=["PUT"])
-def update_classroom(room_id):
-    is_valid, result = validate_json(["room_number", "capacity"])
-    if not is_valid:
-        return result
-    d = result
-    try:
-        room_number = str(d["room_number"]).strip()
-        capacity    = int(d["capacity"])
-        if not room_number:
-            return api_error("Room number cannot be empty.")
-        if capacity <= 0:
-            return api_error("Capacity must be a positive integer.")
-        with get() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM classroom WHERE room_id = :1", (room_id,))
+                cur.execute(
+                    "SELECT 1 FROM classroom WHERE room_id=:1 AND user_id=:2",
+                    (room_id, uid())
+                )
                 if not cur.fetchone():
                     return api_error("Classroom not found.", 404)
                 cur.execute(
-                    "UPDATE classroom SET room_number=:1, capacity=:2 WHERE room_id=:3",
-                    (room_number, capacity, room_id)
+                    "DELETE FROM timetable WHERE room_id=:1 AND user_id=:2",
+                    (room_id, uid())
+                )
+                cur.execute(
+                    "DELETE FROM classroom WHERE room_id=:1 AND user_id=:2",
+                    (room_id, uid())
                 )
             conn.commit()
-        return jsonify({"message": "Classroom updated successfully!"})
-    except (ValueError, TypeError):
-        return api_error("capacity must be an integer.")
+        return jsonify({"message": "Classroom deleted successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+# TIME SLOT
+# time_slot(SLOT_ID NOT NULL NUMBER, DAY, START_TIME, END_TIME, USER_ID)
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/timeslot", methods=["GET"])
 def get_timeslots():
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                # Auto-populate if empty so the UI always has slots to display
-                cur.execute("SELECT COUNT(*) FROM time_slot")
+                cur.execute(
+                    "SELECT COUNT(*) FROM time_slot WHERE user_id=:1", (uid(),)
+                )
                 if cur.fetchone()[0] == 0:
-                    days = ["Mon", "Tue", "Wed", "Thu", "Fri"]
-                    standard_slots = [
-                        ("08:00", "09:00"), ("09:00", "10:00"), ("10:00", "10:30"),
-                        ("10:30", "11:30"), ("11:30", "12:30"), ("12:30", "13:30"),
-                        ("13:30", "14:00"), ("14:00", "15:00"), ("15:00", "16:00")
+                    # Auto-seed standard slots for new users
+                    days  = ["Mon", "Tue", "Wed", "Thu", "Fri"]
+                    slots = [
+                        ("08:00","09:00"), ("09:00","10:00"), ("10:00","10:30"),
+                        ("10:30","11:30"), ("11:30","12:30"), ("12:30","13:30"),
+                        ("13:30","14:00"), ("14:00","15:00"), ("15:00","16:00"),
                     ]
-                    slot_id = 1
+                    # Use a large base offset so slot IDs don't clash with other users
+                    # Base = hash of username mod 10^6, shifted to avoid 0
+                    import hashlib as _h
+                    base = (int(_h.md5(uid().encode()).hexdigest(), 16) % 900000) + 100000
+                    sid = base
                     for day in days:
-                        for start, end in standard_slots:
+                        for start, end in slots:
                             cur.execute(
-                                "INSERT INTO time_slot (slot_id, day, start_time, end_time) VALUES (:1, :2, :3, :4)",
-                                (slot_id, day, start, end)
+                                "INSERT INTO time_slot "
+                                "(slot_id, day, start_time, end_time, user_id) "
+                                "VALUES (:1,:2,:3,:4,:5)",
+                                (sid, day, start, end, uid())
                             )
-                            slot_id += 1
+                            sid += 1
                     conn.commit()
 
-                cur.execute("SELECT slot_id, day, start_time, end_time FROM time_slot ORDER BY slot_id")
+                cur.execute(
+                    "SELECT slot_id, day, start_time, end_time "
+                    "FROM time_slot WHERE user_id=:1 ORDER BY slot_id",
+                    (uid(),)
+                )
                 rows = cur.fetchall()
-                return jsonify([{"slot_id": r[0], "day": r[1], "start_time": r[2], "end_time": r[3]} for r in rows])
+        return jsonify([
+            {"slot_id": r[0], "day": r[1], "start_time": r[2], "end_time": r[3]}
+            for r in rows
+        ])
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/timeslot", methods=["POST"])
 def add_timeslot():
-    is_valid, result = validate_json(["slot_id", "day", "start_time", "end_time"])
-    if not is_valid:
+    ok, result = validate_json(["slot_id", "day", "start_time", "end_time"])
+    if not ok:
         return result
     d = result
 
-    day = str(d["day"]).capitalize()
+    day = str(d["day"]).strip().capitalize()
     if day not in VALID_DAYS:
-        return jsonify({"error": "Invalid day!"}), 400
+        return api_error(f"day must be one of: {', '.join(VALID_DAYS)}")
     if d["start_time"] in BREAK_TIMES:
-        return jsonify({"error": "This time is reserved for break."}), 400
+        return api_error("That time is reserved for a break.")
+
+    try:
+        slot_id = int(d["slot_id"])
+    except (ValueError, TypeError):
+        return api_error("slot_id must be an integer.")
 
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM time_slot WHERE slot_id = :1", (d["slot_id"],))
+                cur.execute(
+                    "SELECT 1 FROM time_slot WHERE slot_id=:1 AND user_id=:2",
+                    (slot_id, uid())
+                )
                 if cur.fetchone():
-                    return jsonify({"error": "Slot ID already exists!"}), 400
-                cur.execute("INSERT INTO time_slot VALUES (:1,:2,:3,:4)", (d["slot_id"], day, d["start_time"], d["end_time"]))
+                    return api_error("Slot ID already exists.", 400)
+                cur.execute(
+                    "INSERT INTO time_slot (slot_id, day, start_time, end_time, user_id) "
+                    "VALUES (:1,:2,:3,:4,:5)",
+                    (slot_id, day, d["start_time"], d["end_time"], uid())
+                )
             conn.commit()
-            return jsonify({"message": "Time slot added successfully!"})
+        return jsonify({"message": "Time slot added successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -551,59 +748,127 @@ def delete_timeslot(slot_id):
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM time_slot WHERE slot_id = :1", (slot_id,))
+                cur.execute(
+                    "SELECT 1 FROM time_slot WHERE slot_id=:1 AND user_id=:2",
+                    (slot_id, uid())
+                )
                 if not cur.fetchone():
-                    return jsonify({"error": "Time slot not found!"}), 404
-                ensure_supporting_tables(cur)
-                cur.execute("DELETE FROM timetable WHERE slot_id = :1", (slot_id,))
-                cur.execute("DELETE FROM faculty_availability WHERE slot_id = :1", (slot_id,))
-                cur.execute("DELETE FROM time_slot WHERE slot_id = :1", (slot_id,))
+                    return api_error("Time slot not found.", 404)
+                cur.execute(
+                    "DELETE FROM timetable WHERE slot_id=:1 AND user_id=:2",
+                    (slot_id, uid())
+                )
+                cur.execute(
+                    "DELETE FROM faculty_availability WHERE slot_id=:1",
+                    (slot_id,)
+                )
+                cur.execute(
+                    "DELETE FROM time_slot WHERE slot_id=:1 AND user_id=:2",
+                    (slot_id, uid())
+                )
             conn.commit()
-            return jsonify({"message": "Time slot deleted successfully!"})
+        return jsonify({"message": "Time slot deleted successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
 # BATCH
-# ─────────────────────────────────────────
+# batch(BATCH_ID NOT NULL NUMBER, BATCH_NAME, SEMESTER, USER_ID)
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/batch", methods=["GET"])
 def get_batches():
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT batch_id, batch_name, semester FROM batch ORDER BY semester")
+                cur.execute(
+                    "SELECT batch_id, batch_name, semester "
+                    "FROM batch WHERE user_id=:1 ORDER BY semester, batch_id",
+                    (uid(),)
+                )
                 rows = cur.fetchall()
-                return jsonify([{"batch_id": r[0], "batch_name": r[1], "semester": r[2]} for r in rows])
+        return jsonify([
+            {"batch_id": r[0], "batch_name": r[1], "semester": r[2]}
+            for r in rows
+        ])
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/batch", methods=["POST"])
 def add_batch():
-    is_valid, result = validate_json(["batch_id", "batch_name", "semester"])
-    if not is_valid:
+    ok, result = validate_json(["batch_id", "batch_name", "semester"])
+    if not ok:
         return result
     d = result
 
     try:
-        batch_id = int(d["batch_id"])
-        semester = int(d["semester"])
+        bid = int(d["batch_id"])
+        sem = int(d["semester"])
     except (ValueError, TypeError):
-        return jsonify({"error": "batch_id and semester must be valid integers"}), 400
+        return api_error("batch_id and semester must be integers.")
 
-    if not (1 <= semester <= 8):
-        return jsonify({"error": "Semester must be between 1 and 8"}), 400
+    name = str(d["batch_name"]).strip()
+    if not name:
+        return api_error("batch_name cannot be empty.")
+    if not (1 <= sem <= 8):
+        return api_error("Semester must be between 1 and 8.")
 
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM batch WHERE batch_id = :1", (batch_id,))
+                cur.execute(
+                    "SELECT 1 FROM batch WHERE batch_id=:1 AND user_id=:2",
+                    (bid, uid())
+                )
                 if cur.fetchone():
-                    return jsonify({"error": "Batch ID already exists!"}), 400
-                cur.execute("INSERT INTO batch VALUES (:1,:2,:3)", (batch_id, d["batch_name"], semester))
+                    return api_error("Batch ID already exists.", 400)
+                cur.execute(
+                    "INSERT INTO batch (batch_id, batch_name, semester, user_id) "
+                    "VALUES (:1,:2,:3,:4)",
+                    (bid, name, sem, uid())
+                )
             conn.commit()
-            return jsonify({"message": "Batch added successfully!"})
+        return jsonify({"message": "Batch added successfully!"})
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
+
+
+@app.route("/api/batch/<int:batch_id>", methods=["PUT"])
+def update_batch(batch_id):
+    ok, result = validate_json(["batch_name", "semester"])
+    if not ok:
+        return result
+    d = result
+
+    try:
+        sem  = int(d["semester"])
+        name = str(d["batch_name"]).strip()
+    except (ValueError, TypeError):
+        return api_error("semester must be an integer.")
+
+    if not name:
+        return api_error("batch_name cannot be empty.")
+    if not (1 <= sem <= 8):
+        return api_error("Semester must be between 1 and 8.")
+
+    try:
+        with get() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT 1 FROM batch WHERE batch_id=:1 AND user_id=:2",
+                    (batch_id, uid())
+                )
+                if not cur.fetchone():
+                    return api_error("Batch not found.", 404)
+                cur.execute(
+                    "UPDATE batch SET batch_name=:1, semester=:2 "
+                    "WHERE batch_id=:3 AND user_id=:4",
+                    (name, sem, batch_id, uid())
+                )
+            conn.commit()
+        return jsonify({"message": "Batch updated successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -613,171 +878,197 @@ def delete_batch(batch_id):
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM batch WHERE batch_id = :1", (batch_id,))
-                if not cur.fetchone():
-                    return jsonify({"error": "Batch not found!"}), 404
-                cur.execute("DELETE FROM timetable WHERE batch_id = :1", (batch_id,))
-                cur.execute("DELETE FROM batch WHERE batch_id = :1", (batch_id,))
-            conn.commit()
-            return jsonify({"message": "Batch deleted successfully!"})
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
-
-
-# ─────────────────────────────────────────
-# ASSIGN FACULTY
-
-@app.route("/api/batch/<int:batch_id>", methods=["PUT"])
-def update_batch(batch_id):
-    is_valid, result = validate_json(["batch_name", "semester"])
-    if not is_valid:
-        return result
-    d = result
-    try:
-        name = str(d["batch_name"]).strip()
-        sem  = int(d["semester"])
-        if not name:
-            return api_error("Batch name cannot be empty.")
-        if not (1 <= sem <= 8):
-            return api_error("Semester must be 1–8.")
-        with get() as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM batch WHERE batch_id = :1", (batch_id,))
+                cur.execute(
+                    "SELECT 1 FROM batch WHERE batch_id=:1 AND user_id=:2",
+                    (batch_id, uid())
+                )
                 if not cur.fetchone():
                     return api_error("Batch not found.", 404)
                 cur.execute(
-                    "UPDATE batch SET batch_name=:1, semester=:2 WHERE batch_id=:3",
-                    (name, sem, batch_id)
+                    "DELETE FROM timetable WHERE batch_id=:1 AND user_id=:2",
+                    (batch_id, uid())
+                )
+                cur.execute(
+                    "DELETE FROM batch WHERE batch_id=:1 AND user_id=:2",
+                    (batch_id, uid())
                 )
             conn.commit()
-        return jsonify({"message": "Batch updated successfully!"})
-    except (ValueError, TypeError):
-        return api_error("semester must be an integer.")
+        return jsonify({"message": "Batch deleted successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
-# ASSIGN FACULTY TO SUBJECT
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+# ASSIGNMENTS
+# faculty_subject(FACULTY_ID NOT NULL NUMBER,
+#                SUBJECT_CODE NOT NULL VARCHAR2(10),
+#                USER_ID NOT NULL VARCHAR2(50))
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/assign", methods=["GET"])
 def get_assignments():
     try:
         with get() as conn:
             with conn.cursor() as cur:
                 cur.execute("""
-                    SELECT fs.faculty_id, f.faculty_name, fs.subject_code, s.subject_name
+                    SELECT fs.faculty_id, f.faculty_name,
+                           fs.subject_code, s.subject_name
                     FROM faculty_subject fs
-                    JOIN faculty f ON fs.faculty_id = f.faculty_id
-                    JOIN subject s ON fs.subject_code = s.subject_code
+                    JOIN faculty f ON f.faculty_id   = fs.faculty_id
+                                  AND f.user_id      = :1
+                    JOIN subject s ON s.subject_code = fs.subject_code
+                                  AND s.user_id      = :1
+                    WHERE fs.user_id = :1
                     ORDER BY fs.faculty_id
-                """)
+                """, (uid(),))
                 rows = cur.fetchall()
-                return jsonify([{"faculty_id": r[0], "faculty_name": r[1], "subject_code": r[2], "subject_name": r[3]} for r in rows])
+        return jsonify([
+            {"faculty_id": r[0], "faculty_name": r[1],
+             "subject_code": r[2], "subject_name": r[3]}
+            for r in rows
+        ])
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/assign", methods=["POST"])
 def assign_faculty():
-    is_valid, result = validate_json(["faculty_id", "subject_code"])
-    if not is_valid:
+    ok, result = validate_json(["faculty_id", "subject_code"])
+    if not ok:
         return result
     d = result
 
     try:
-        faculty_id = int(d["faculty_id"])
+        fid  = int(d["faculty_id"])
+        code = str(d["subject_code"]).strip().upper()
     except (ValueError, TypeError):
-        return jsonify({"error": "faculty_id must be a valid integer"}), 400
-
-    code = str(d["subject_code"]).upper().strip()
+        return api_error("faculty_id must be an integer.")
 
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM faculty WHERE faculty_id = :1", (faculty_id,))
+                cur.execute(
+                    "SELECT 1 FROM faculty WHERE faculty_id=:1 AND user_id=:2",
+                    (fid, uid())
+                )
                 if not cur.fetchone():
-                    return jsonify({"error": "Faculty does not exist!"}), 404
-                cur.execute("SELECT 1 FROM subject WHERE subject_code = :1", (code,))
+                    return api_error("Faculty not found.", 404)
+                cur.execute(
+                    "SELECT 1 FROM subject WHERE subject_code=:1 AND user_id=:2",
+                    (code, uid())
+                )
                 if not cur.fetchone():
-                    return jsonify({"error": "Subject does not exist!"}), 404
-                cur.execute("SELECT 1 FROM faculty_subject WHERE subject_code = :1", (code,))
-                if cur.fetchone():
-                    return jsonify({"error": "A faculty is already assigned to this subject!"}), 400
-                cur.execute("INSERT INTO faculty_subject VALUES (:1,:2)", (faculty_id, code))
+                    return api_error("Subject not found.", 404)
+                cur.execute(
+                    "SELECT faculty_id FROM faculty_subject "
+                    "WHERE subject_code=:1 AND user_id=:2",
+                    (code, uid())
+                )
+                existing = cur.fetchone()
+                if existing:
+                    return api_error(
+                        "This faculty is already assigned to this subject."
+                        if existing[0] == fid
+                        else "Another faculty is already assigned to this subject.",
+                        400
+                    )
+                cur.execute(
+                    "INSERT INTO faculty_subject (faculty_id, subject_code, user_id) "
+                    "VALUES (:1,:2,:3)",
+                    (fid, code, uid())
+                )
             conn.commit()
-            return jsonify({"message": "Faculty assigned successfully!"})
+        return jsonify({"message": "Faculty assigned successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/assign/<int:faculty_id>/<subject_code>", methods=["DELETE"])
 def delete_assignment(faculty_id, subject_code):
+    code = str(subject_code).strip().upper()
     try:
         with get() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "DELETE FROM faculty_subject WHERE faculty_id = :1 AND subject_code = :2",
-                    (faculty_id, str(subject_code).upper())
+                    "DELETE FROM faculty_subject "
+                    "WHERE faculty_id=:1 AND subject_code=:2 AND user_id=:3",
+                    (faculty_id, code, uid())
                 )
+                if cur.rowcount == 0:
+                    return api_error("Assignment not found.", 404)
             conn.commit()
-            return jsonify({"message": "Assignment deleted successfully!"})
+        return jsonify({"message": "Assignment removed successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
-# CONSTRAINTS
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+# SUBJECT CONSTRAINTS
+# subject_constraints(SUBJECT1 VARCHAR2(10), SUBJECT2 VARCHAR2(10),
+#                     CONSTRAINT_TYPE VARCHAR2(30))
+# Note: no user_id column on this table — we scope by joining to subject
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/constraint", methods=["GET"])
 def get_constraints():
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                ensure_supporting_tables(cur)
-                cur.execute("SELECT subject1, subject2, constraint_type FROM subject_constraints ORDER BY subject1, subject2")
+                # Scope via join to subject (which has user_id)
+                cur.execute("""
+                    SELECT sc.subject1, sc.subject2, sc.constraint_type
+                    FROM subject_constraints sc
+                    JOIN subject s ON s.subject_code = sc.subject1
+                                  AND s.user_id = :1
+                    ORDER BY sc.subject1, sc.subject2
+                """, (uid(),))
                 rows = cur.fetchall()
-                return jsonify([{"id": constraint_id(r[0], r[1], r[2]), "s1": r[0], "s2": r[1], "type": r[2]} for r in rows])
+        return jsonify([
+            {"id": constraint_id(r[0], r[1], r[2]),
+             "s1": r[0], "s2": r[1], "type": r[2]}
+            for r in rows
+        ])
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
 @app.route("/api/constraint", methods=["POST"])
 def add_constraint():
+    ok, result = validate_json(["s1", "s2", "type"])
+    if not ok:
+        return result
+
+    s1    = str(result["s1"]).strip().upper()
+    s2    = str(result["s2"]).strip().upper()
+    ctype = str(result["type"]).strip()
+
+    if s1 == s2:
+        return api_error("Both subjects must be different.")
+    if ctype not in ("consecutive", "not_consecutive"):
+        return api_error("type must be 'consecutive' or 'not_consecutive'.")
+    if s1 > s2:
+        s1, s2 = s2, s1
+
     try:
-        is_valid, result = validate_json(["s1", "s2", "type"])
-        if not is_valid:
-            return result
-
-        s1 = str(result.get("s1", "")).upper().strip()
-        s2 = str(result.get("s2", "")).upper().strip()
-        ctype = str(result.get("type", "")).strip()
-
-        if s1 == s2:
-            return api_error("Constraint subjects must be different.")
-        if ctype not in {"not_consecutive", "consecutive"}:
-            return api_error("Invalid constraint type.")
-
         with get() as conn:
             with conn.cursor() as cur:
-                ensure_supporting_tables(cur)
-                cur.execute("SELECT 1 FROM subject WHERE subject_code = :1", (s1,))
-                if not cur.fetchone():
-                    return api_error(f"Subject does not exist: {s1}")
-                cur.execute("SELECT 1 FROM subject WHERE subject_code = :1", (s2,))
-                if not cur.fetchone():
-                    return api_error(f"Subject does not exist: {s2}")
-                # Canonical ordering prevents symmetric duplicates
-                if s1 > s2:
-                    s1, s2 = s2, s1
+                for code in (s1, s2):
+                    cur.execute(
+                        "SELECT 1 FROM subject WHERE subject_code=:1 AND user_id=:2",
+                        (code, uid())
+                    )
+                    if not cur.fetchone():
+                        return api_error(f"Subject not found: {code}")
                 cur.execute(
-                    "SELECT 1 FROM subject_constraints WHERE subject1 = :1 AND subject2 = :2 AND constraint_type = :3",
+                    "SELECT 1 FROM subject_constraints "
+                    "WHERE subject1=:1 AND subject2=:2 AND constraint_type=:3",
                     (s1, s2, ctype)
                 )
                 if cur.fetchone():
-                    return api_error("Constraint already exists.")
+                    return api_error("This constraint already exists.")
                 cur.execute(
-                    "INSERT INTO subject_constraints (subject1, subject2, constraint_type) VALUES (:1, :2, :3)",
+                    "INSERT INTO subject_constraints "
+                    "(subject1, subject2, constraint_type) VALUES (:1,:2,:3)",
                     (s1, s2, ctype)
                 )
             conn.commit()
@@ -786,40 +1077,51 @@ def add_constraint():
         return jsonify({"error": str(e)}), 500
 
 
-@app.route("/api/constraint/<cid>", methods=["DELETE"])
+@app.route("/api/constraint/<path:cid>", methods=["DELETE"])
 def delete_constraint(cid):
+    parsed = parse_constraint_id(cid)
+    if not parsed:
+        return api_error("Invalid constraint id.")
+    s1, s2, ctype = parsed
+    if s1 > s2:
+        s1, s2 = s2, s1
     try:
-        parsed = parse_constraint_id(cid)
-        if not parsed:
-            return api_error("Invalid constraint id.")
-        s1, s2, ctype = parsed
         with get() as conn:
             with conn.cursor() as cur:
-                ensure_supporting_tables(cur)
                 cur.execute(
-                    "DELETE FROM subject_constraints WHERE subject1 = :1 AND subject2 = :2 AND constraint_type = :3",
+                    "DELETE FROM subject_constraints "
+                    "WHERE subject1=:1 AND subject2=:2 AND constraint_type=:3",
                     (s1, s2, ctype)
                 )
+                if cur.rowcount == 0:
+                    return api_error("Constraint not found.", 404)
             conn.commit()
         return jsonify({"message": "Constraint deleted successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
 # FACULTY AVAILABILITY
-# ─────────────────────────────────────────
+# faculty_availability(FACULTY_ID NUMBER, DAY VARCHAR2(10),
+#                      SLOT_ID NUMBER)
+# Note: no user_id on this table — scoped by faculty_id which is user-owned
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/availability/<int:faculty_id>", methods=["GET"])
-def get_faculty_availability(faculty_id):
+def get_availability(faculty_id):
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                ensure_supporting_tables(cur)
-                cur.execute("SELECT 1 FROM faculty WHERE faculty_id = :1", (faculty_id,))
+                cur.execute(
+                    "SELECT 1 FROM faculty WHERE faculty_id=:1 AND user_id=:2",
+                    (faculty_id, uid())
+                )
                 if not cur.fetchone():
                     return api_error("Faculty not found.", 404)
                 cur.execute(
-                    "SELECT day, slot_id FROM faculty_availability WHERE faculty_id = :1 ORDER BY day, slot_id",
+                    "SELECT day, slot_id FROM faculty_availability "
+                    "WHERE faculty_id=:1 ORDER BY day, slot_id",
                     (faculty_id,)
                 )
                 rows = cur.fetchall()
@@ -829,159 +1131,168 @@ def get_faculty_availability(faculty_id):
 
 
 @app.route("/api/availability", methods=["POST"])
-def add_faculty_availability():
-    is_valid, result = validate_json(["faculty_id", "day", "slot_id"])
-    if not is_valid:
+def add_availability():
+    ok, result = validate_json(["faculty_id", "day", "slot_id"])
+    if not ok:
         return result
 
     try:
-        faculty_id = int(result["faculty_id"])
-        slot_id = int(result["slot_id"])
+        fid    = int(result["faculty_id"])
+        sid    = int(result["slot_id"])
+        day    = str(result["day"]).strip().capitalize()
     except (ValueError, TypeError):
         return api_error("faculty_id and slot_id must be integers.")
 
-    day = str(result["day"]).capitalize().strip()
     if day not in VALID_DAYS:
-        return api_error("Invalid day.")
+        return api_error(f"day must be one of: {', '.join(VALID_DAYS)}")
 
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                ensure_supporting_tables(cur)
-                cur.execute("SELECT 1 FROM faculty WHERE faculty_id = :1", (faculty_id,))
+                cur.execute(
+                    "SELECT 1 FROM faculty WHERE faculty_id=:1 AND user_id=:2",
+                    (fid, uid())
+                )
                 if not cur.fetchone():
                     return api_error("Faculty not found.", 404)
-                cur.execute("SELECT day FROM time_slot WHERE slot_id = :1", (slot_id,))
+                cur.execute(
+                    "SELECT day FROM time_slot WHERE slot_id=:1 AND user_id=:2",
+                    (sid, uid())
+                )
                 slot = cur.fetchone()
                 if not slot:
-                    return api_error("Invalid slot id.")
+                    return api_error("Slot not found.")
                 if slot[0] != day:
-                    return api_error("Slot day does not match selected day.")
+                    return api_error("Slot day does not match the selected day.")
                 cur.execute(
-                    "SELECT 1 FROM faculty_availability WHERE faculty_id = :1 AND day = :2 AND slot_id = :3",
-                    (faculty_id, day, slot_id)
+                    "SELECT 1 FROM faculty_availability "
+                    "WHERE faculty_id=:1 AND day=:2 AND slot_id=:3",
+                    (fid, day, sid)
                 )
                 if cur.fetchone():
                     return jsonify({"message": "Already marked unavailable."})
                 cur.execute(
-                    "INSERT INTO faculty_availability (faculty_id, day, slot_id) VALUES (:1, :2, :3)",
-                    (faculty_id, day, slot_id)
+                    "INSERT INTO faculty_availability (faculty_id, day, slot_id) "
+                    "VALUES (:1,:2,:3)",
+                    (fid, day, sid)
                 )
             conn.commit()
-        return jsonify({"message": "Faculty unavailability saved."})
+        return jsonify({"message": "Unavailability saved."})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-@app.route("/api/availability/<int:faculty_id>/<day>/<int:slot_id>", methods=["DELETE"])
-def delete_faculty_availability(faculty_id, day, slot_id):
+@app.route("/api/availability/<int:faculty_id>/<day>/<int:slot_id>",
+           methods=["DELETE"])
+def delete_availability(faculty_id, day, slot_id):
+    norm = str(day).strip().capitalize()
+    if norm not in VALID_DAYS:
+        return api_error(f"day must be one of: {', '.join(VALID_DAYS)}")
     try:
-        normalized_day = str(day).capitalize().strip()
-        if normalized_day not in VALID_DAYS:
-            return api_error("Invalid day.")
         with get() as conn:
             with conn.cursor() as cur:
-                ensure_supporting_tables(cur)
                 cur.execute(
-                    "DELETE FROM faculty_availability WHERE faculty_id = :1 AND day = :2 AND slot_id = :3",
-                    (faculty_id, normalized_day, slot_id)
+                    "DELETE FROM faculty_availability "
+                    "WHERE faculty_id=:1 AND day=:2 AND slot_id=:3",
+                    (faculty_id, norm, slot_id)
                 )
             conn.commit()
-        return jsonify({"message": "Faculty unavailability removed."})
+        return jsonify({"message": "Unavailability removed."})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
-# VIEW TIMETABLE (by batch)
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+# TIMETABLE VIEWS
+# timetable(TIMETABLE_ID NOT NULL NUMBER, BATCH_ID, SUBJECT_CODE,
+#           FACULTY_ID, ROOM_ID, SLOT_ID, USER_ID NOT NULL)
+# ═══════════════════════════════════════════════════════════════════
+
+def _lab_detect(rows, idx, day_col, code_col, slot_col):
+    r       = rows[idx]
+    day     = r[day_col]
+    code    = r[code_col]
+    sid_val = r[slot_col]
+    if idx > 0:
+        pr = rows[idx - 1]
+        if (pr[day_col] == day and pr[code_col] == code
+                and pr[slot_col] == sid_val - 1):
+            return True, 2
+    if idx < len(rows) - 1:
+        nr = rows[idx + 1]
+        if (nr[day_col] == day and nr[code_col] == code
+                and nr[slot_col] == sid_val + 1):
+            return True, 1
+    return False, None
+
+
 @app.route("/api/timetable/batch/<int:batch_id>", methods=["GET"])
 def view_timetable(batch_id):
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT 1 FROM batch WHERE batch_id = :1", (batch_id,))
+                cur.execute(
+                    "SELECT 1 FROM batch WHERE batch_id=:1 AND user_id=:2",
+                    (batch_id, uid())
+                )
                 if not cur.fetchone():
                     return api_error("Batch not found.", 404)
-
-                # Fetch all timetable rows for this batch, ordered by day + time.
-                # We also pull lab_sessions so we can identify lab-capable subjects,
-                # and slot_id so we can detect consecutive same-subject pairs.
                 cur.execute("""
                     SELECT ts.day, ts.start_time, ts.end_time,
                            s.subject_name, s.subject_code,
-                           f.initials, c.room_number,
+                           f.initials,     c.room_number,
                            s.lab_sessions, ts.slot_id
                     FROM timetable t
-                    LEFT JOIN subject   s  ON t.subject_code = s.subject_code
-                    LEFT JOIN faculty   f  ON t.faculty_id   = f.faculty_id
-                    LEFT JOIN classroom c  ON t.room_id      = c.room_id
-                    JOIN  time_slot     ts ON t.slot_id      = ts.slot_id
-                    WHERE t.batch_id = :1
+                    LEFT JOIN subject   s  ON s.subject_code = t.subject_code
+                                          AND s.user_id      = :2
+                    LEFT JOIN faculty   f  ON f.faculty_id   = t.faculty_id
+                                          AND f.user_id      = :2
+                    LEFT JOIN classroom c  ON c.room_id      = t.room_id
+                                          AND c.user_id      = :2
+                    JOIN  time_slot     ts ON ts.slot_id     = t.slot_id
+                                          AND ts.user_id     = :2
+                    WHERE t.batch_id = :1 AND t.user_id = :2
                     ORDER BY
-                        CASE ts.day
-                            WHEN 'Mon' THEN 1 WHEN 'Tue' THEN 2 WHEN 'Wed' THEN 3
-                            WHEN 'Thu' THEN 4 WHEN 'Fri' THEN 5
-                        END,
+                        CASE ts.day WHEN 'Mon' THEN 1 WHEN 'Tue' THEN 2
+                                    WHEN 'Wed' THEN 3 WHEN 'Thu' THEN 4
+                                    WHEN 'Fri' THEN 5 END,
                         ts.start_time
-                """, (batch_id,))
+                """, (batch_id, uid()))
                 rows = cur.fetchall()
 
-                # Detect lab pairs: two consecutive rows on the same day with
-                # the same subject_code are the two halves of a lab block.
-                # We tag both with is_lab=True and lab_part=1 or 2.
-                result = []
-                for idx, r in enumerate(rows):
-                    day, start, end, subj_name, subj_code, initials, room, lab_sessions, slot_id = r
-
-                    # Determine if this slot is part of a lab pair by checking
-                    # whether the adjacent row (same day, same subject) is consecutive.
-                    is_lab = False
-                    lab_part = None  # 1 = first half, 2 = second half
-
-                    if lab_sessions and lab_sessions > 0:
-                        # Check previous row
-                        if idx > 0:
-                            pr = rows[idx - 1]
-                            if (pr[0] == day and pr[4] == subj_code
-                                    and int(pr[8]) == int(slot_id) - 1):
-                                is_lab = True
-                                lab_part = 2
-                        # Check next row
-                        if not is_lab and idx < len(rows) - 1:
-                            nr = rows[idx + 1]
-                            if (nr[0] == day and nr[4] == subj_code
-                                    and int(nr[8]) == int(slot_id) + 1):
-                                is_lab = True
-                                lab_part = 1
-
-                    result.append({
-                        "day":          day,
-                        "start_time":   start,
-                        "end_time":     end,
-                        "subject_name": subj_name or "FREE",
-                        "subject_code": subj_code or "",
-                        "faculty":      initials or "-",
-                        "room":         room or "-",
-                        "is_lab":       is_lab,
-                        "lab_part":     lab_part,
-                        "lab_sessions": int(lab_sessions) if lab_sessions else 0,
-                    })
-
-                return jsonify(result)
+        result = []
+        for i, r in enumerate(rows):
+            lab_sessions = r[7]
+            is_lab, lab_part = False, None
+            if lab_sessions and lab_sessions > 0:
+                is_lab, lab_part = _lab_detect(rows, i, 0, 4, 8)
+            result.append({
+                "day":          r[0],
+                "start_time":   r[1],
+                "end_time":     r[2],
+                "subject_name": r[3] or "FREE",
+                "subject_code": r[4] or "",
+                "faculty":      r[5] or "-",
+                "room":         r[6] or "-",
+                "is_lab":       is_lab,
+                "lab_part":     lab_part,
+                "lab_sessions": int(lab_sessions) if lab_sessions else 0,
+            })
+        return jsonify(result)
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
-# VIEW TIMETABLE (by faculty)
-# ─────────────────────────────────────────
 @app.route("/api/timetable/faculty/<int:faculty_id>", methods=["GET"])
 def view_faculty_timetable(faculty_id):
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                cur.execute("SELECT faculty_name FROM faculty WHERE faculty_id = :1", (faculty_id,))
+                cur.execute(
+                    "SELECT faculty_name FROM faculty "
+                    "WHERE faculty_id=:1 AND user_id=:2",
+                    (faculty_id, uid())
+                )
                 row = cur.fetchone()
                 if not row:
                     return api_error("Faculty not found.", 404)
@@ -990,102 +1301,66 @@ def view_faculty_timetable(faculty_id):
                 cur.execute("""
                     SELECT ts.day, ts.start_time, ts.end_time,
                            s.subject_name, s.subject_code,
-                           b.batch_id, c.room_number,
+                           b.batch_id,     c.room_number,
                            s.lab_sessions, ts.slot_id
                     FROM timetable t
-                    JOIN subject   s  ON t.subject_code = s.subject_code
-                    JOIN batch     b  ON t.batch_id     = b.batch_id
-                    JOIN classroom c  ON t.room_id      = c.room_id
-                    JOIN time_slot ts ON t.slot_id      = ts.slot_id
-                    WHERE t.faculty_id = :1
+                    JOIN subject   s  ON s.subject_code = t.subject_code
+                                     AND s.user_id      = :2
+                    JOIN batch     b  ON b.batch_id     = t.batch_id
+                                     AND b.user_id      = :2
+                    JOIN classroom c  ON c.room_id      = t.room_id
+                                     AND c.user_id      = :2
+                    JOIN time_slot ts ON ts.slot_id     = t.slot_id
+                                     AND ts.user_id     = :2
+                    WHERE t.faculty_id = :1 AND t.user_id = :2
                     ORDER BY
-                        CASE ts.day
-                            WHEN 'Mon' THEN 1 WHEN 'Tue' THEN 2 WHEN 'Wed' THEN 3
-                            WHEN 'Thu' THEN 4 WHEN 'Fri' THEN 5
-                        END,
+                        CASE ts.day WHEN 'Mon' THEN 1 WHEN 'Tue' THEN 2
+                                    WHEN 'Wed' THEN 3 WHEN 'Thu' THEN 4
+                                    WHEN 'Fri' THEN 5 END,
                         ts.start_time
-                """, (faculty_id,))
+                """, (faculty_id, uid()))
                 rows = cur.fetchall()
 
-                result_rows = []
-                for idx, r in enumerate(rows):
-                    day, start, end, subj_name, subj_code, batch_id, room, lab_sessions, slot_id = r
+        result_rows = []
+        for i, r in enumerate(rows):
+            lab_sessions = r[7]
+            is_lab, lab_part = False, None
+            if lab_sessions and lab_sessions > 0:
+                is_lab, lab_part = _lab_detect(rows, i, 0, 4, 8)
+            result_rows.append({
+                "day":          r[0],
+                "start_time":   r[1],
+                "end_time":     r[2],
+                "subject_name": r[3],
+                "subject_code": r[4],
+                "batch_id":     r[5],
+                "room":         r[6],
+                "is_lab":       is_lab,
+                "lab_part":     lab_part,
+            })
 
-                    is_lab = False
-                    lab_part = None
-                    if lab_sessions and lab_sessions > 0:
-                        if idx > 0:
-                            pr = rows[idx - 1]
-                            if (pr[0] == day and pr[4] == subj_code
-                                    and int(pr[8]) == int(slot_id) - 1):
-                                is_lab = True
-                                lab_part = 2
-                        if not is_lab and idx < len(rows) - 1:
-                            nr = rows[idx + 1]
-                            if (nr[0] == day and nr[4] == subj_code
-                                    and int(nr[8]) == int(slot_id) + 1):
-                                is_lab = True
-                                lab_part = 1
-
-                    result_rows.append({
-                        "day":          day,
-                        "start_time":   start,
-                        "end_time":     end,
-                        "subject_name": subj_name,
-                        "subject_code": subj_code,
-                        "batch_id":     batch_id,
-                        "room":         room,
-                        "is_lab":       is_lab,
-                        "lab_part":     lab_part,
-                    })
-
-                return jsonify({
-                    "faculty_name": faculty_name,
-                    "rows": result_rows,
-                })
+        return jsonify({"faculty_name": faculty_name, "rows": result_rows})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
 
-# ─────────────────────────────────────────
-# GENERATE TIMETABLE
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+# GENERATE
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/generate", methods=["POST"])
 def generate_timetable():
-    """
-    KEY FIXES applied here:
-
-    BUG 1 — time_slot prerequisite removed:
-        The engine deletes and repopulates time_slot on every run.
-        Checking for an empty time_slot before calling the engine always
-        blocked generation on a freshly seeded database.
-
-    BUG 2 — double conn.commit() removed:
-        generate_optimized_timetable() calls conn.commit() internally.
-        The original code called conn.commit() again after the engine
-        returned, inside the outer `with conn.cursor()` block. This caused
-        a double-commit / transaction conflict on oracledb thin mode,
-        leaving the timetable table empty even when the engine reported success.
-        Fix: engine owns the commit; app.py does NOT call commit here.
-
-    BUG 3 — safe rollback on failure:
-        The rollback is attempted in a try/except so a closed-cursor state
-        after an engine exception doesn't mask the real error.
-    """
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                ensure_supporting_tables(cur)
-
-                blockers = generation_prerequisites(cur)
+                blockers = generation_prerequisites(cur, uid())
                 if blockers:
                     return api_error(
                         "Generation prerequisites not met.",
-                        400,
-                        blockers=blockers
+                        400, blockers=blockers
                     )
-
-                success, results, workload, error = generate_optimized_timetable(conn, cur)
+                success, results, workload, error = \
+                    generate_optimized_timetable(conn, cur, uid())
 
                 if not success:
                     try:
@@ -1093,45 +1368,44 @@ def generate_timetable():
                     except Exception:
                         pass
                     return jsonify({
-                        "error": error or "Solver failed — no solution found.",
+                        "error": error or "Solver failed.",
                         "details": results
                     }), 500
 
-            # engine already committed — no conn.commit() here
             return jsonify({
                 "message": "Done!",
                 "details": results,
-                "workload": workload
+                "workload": workload,
             })
-
     except Exception as e:
         import traceback
-        return jsonify({
-            "error": str(e),
-            "trace": traceback.format_exc()
-        }), 500
+        return jsonify({"error": str(e), "trace": traceback.format_exc()}), 500
 
 
-# ─────────────────────────────────────────
-# RESET DATABASE
-# ─────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════
+# RESET  (only this user's data)
+# ═══════════════════════════════════════════════════════════════════
+
 @app.route("/api/reset", methods=["POST"])
 def reset_database():
     try:
         with get() as conn:
             with conn.cursor() as cur:
-                ensure_supporting_tables(cur)
-                for table in [
-                    "timetable", "faculty_availability", "subject_constraints",
-                    "faculty_subject", "batch", "subject", "faculty",
-                    "classroom", "time_slot"
-                ]:
-                    try:
-                        cur.execute(f"DELETE FROM {table}")
-                    except Exception as e:
-                        print(f"Warning clearing {table}: {e}")
+                cur.execute("DELETE FROM timetable        WHERE user_id=:1", (uid(),))
+                cur.execute("DELETE FROM faculty_subject  WHERE user_id=:1", (uid(),))
+                cur.execute("DELETE FROM batch            WHERE user_id=:1", (uid(),))
+                cur.execute("DELETE FROM faculty          WHERE user_id=:1", (uid(),))
+                cur.execute("DELETE FROM classroom        WHERE user_id=:1", (uid(),))
+                cur.execute("DELETE FROM time_slot        WHERE user_id=:1", (uid(),))
+                cur.execute("DELETE FROM subject          WHERE user_id=:1", (uid(),))
+                # subject_constraints and faculty_availability have no user_id —
+                # they're already orphaned when subjects/faculty are deleted above
+                cur.execute("DELETE FROM subject_constraints WHERE subject1 NOT IN "
+                            "(SELECT subject_code FROM subject)")
+                cur.execute("DELETE FROM faculty_availability WHERE faculty_id NOT IN "
+                            "(SELECT faculty_id FROM faculty)")
             conn.commit()
-            return jsonify({"message": "Database cleared successfully!"})
+        return jsonify({"message": "Your data has been cleared successfully!"})
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

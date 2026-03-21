@@ -7,291 +7,121 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=Figtree:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-/* ── Reset ─────────────────────────────────────────── */
 *{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --green:    #1D9E75;
-  --green-dk: #0F6E56;
-  --green-lt: #E1F5EE;
-  --green-bd: #9FE1CB;
-  --bg:       #0B1512;
-  --surface:  #111D18;
-  --card:     #162119;
-  --border:   #1E3028;
-  --border2:  #254033;
-  --text:     #F0EDE8;
-  --text2:    #8FA99E;
-  --text3:    #4A6659;
-  --red:      #E24B4A;
-  --red-bg:   #2A1010;
-  --font:     'Figtree', sans-serif;
-  --display:  'Syne', sans-serif;
-  --mono:     'JetBrains Mono', monospace;
+  --green:#1D9E75;--green-dk:#0F6E56;--green-lt:#E1F5EE;--green-bd:#9FE1CB;
+  --bg:#0B1512;--surface:#111D18;--card:#162119;
+  --border:#1E3028;--border2:#254033;
+  --text:#F0EDE8;--text2:#8FA99E;--text3:#4A6659;
+  --red:#E24B4A;--red-bg:#2A1010;
+  --font:'Figtree',sans-serif;--display:'Syne',sans-serif;--mono:'JetBrains Mono',monospace;
 }
+html,body{height:100%;font-family:var(--font);background:var(--bg);color:var(--text);overflow:hidden}
 
-html,body{
-  height:100%;
-  font-family:var(--font);
-  background:var(--bg);
-  color:var(--text);
-  overflow:hidden;
-}
-
-/* ── Background grid lines ─────────────────────────── */
-.bg-grid{
-  position:fixed;inset:0;
-  background-image:
-    linear-gradient(rgba(29,158,117,0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(29,158,117,0.04) 1px, transparent 1px);
-  background-size:60px 60px;
-  pointer-events:none;
-  z-index:0;
-}
-
-/* ── Ambient glows ─────────────────────────────────── */
-.glow{
-  position:fixed;border-radius:50%;
-  filter:blur(80px);pointer-events:none;z-index:0;
-}
-.glow-1{
-  width:500px;height:500px;
-  background:rgba(29,158,117,0.12);
-  top:-100px;left:-100px;
-  animation:drift1 12s ease-in-out infinite alternate;
-}
-.glow-2{
-  width:400px;height:400px;
-  background:rgba(29,158,117,0.07);
-  bottom:-80px;right:-80px;
-  animation:drift2 15s ease-in-out infinite alternate;
-}
-.glow-3{
-  width:200px;height:200px;
-  background:rgba(29,158,117,0.09);
-  top:50%;right:20%;
-  animation:drift3 9s ease-in-out infinite alternate;
-}
-
+.bg-grid{position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(rgba(29,158,117,0.04) 1px,transparent 1px),linear-gradient(90deg,rgba(29,158,117,0.04) 1px,transparent 1px);
+  background-size:60px 60px}
+.glow{position:fixed;border-radius:50%;filter:blur(80px);pointer-events:none;z-index:0}
+.glow-1{width:500px;height:500px;background:rgba(29,158,117,0.12);top:-100px;left:-100px;animation:drift1 12s ease-in-out infinite alternate}
+.glow-2{width:400px;height:400px;background:rgba(29,158,117,0.07);bottom:-80px;right:-80px;animation:drift2 15s ease-in-out infinite alternate}
+.glow-3{width:200px;height:200px;background:rgba(29,158,117,0.09);top:50%;right:20%;animation:drift3 9s ease-in-out infinite alternate}
 @keyframes drift1{from{transform:translate(0,0)}to{transform:translate(40px,60px)}}
 @keyframes drift2{from{transform:translate(0,0)}to{transform:translate(-50px,-40px)}}
-@keyframes drift3{from{transform:translate(0,0) scale(1)}to{transform:translate(20px,-30px) scale(1.2)}}
+@keyframes drift3{from{transform:translate(0,0)scale(1)}to{transform:translate(20px,-30px)scale(1.2)}}
 
-/* ── Layout ────────────────────────────────────────── */
-.shell{
-  position:relative;z-index:1;
-  height:100vh;
-  display:grid;
-  grid-template-columns:1fr 1fr;
-}
+.shell{position:relative;z-index:1;height:100vh;display:grid;grid-template-columns:1fr 1fr}
 
-/* ── Left panel ────────────────────────────────────── */
-.left{
-  display:flex;flex-direction:column;
-  justify-content:space-between;
-  padding:56px 64px;
-  border-right:1px solid var(--border);
-  position:relative;overflow:hidden;
-}
-
-.brand{
-  display:flex;align-items:center;gap:14px;
-}
-.logo-mark{
-  width:44px;height:44px;
-  background:var(--green);
-  border-radius:12px;
-  display:flex;align-items:center;justify-content:center;
-  flex-shrink:0;
-}
+/* LEFT */
+.left{display:flex;flex-direction:column;justify-content:space-between;padding:56px 64px;border-right:1px solid var(--border);position:relative;overflow:hidden}
+.brand{display:flex;align-items:center;gap:14px}
+.logo-mark{width:44px;height:44px;background:var(--green);border-radius:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .logo-mark svg{width:20px;height:20px;fill:white}
-.brand-name{
-  font-family:var(--display);
-  font-size:18px;font-weight:800;
-  color:var(--text);letter-spacing:-0.3px;
-}
-.brand-sub{
-  font-size:12px;color:var(--text3);margin-top:2px;
-  font-family:var(--mono);
-}
-
-/* hero text */
-.hero{flex:1;display:flex;flex-direction:column;justify-content:center;padding:40px 0;}
-.hero-eyebrow{
-  font-family:var(--mono);font-size:11px;
-  color:var(--green);letter-spacing:2px;
-  text-transform:uppercase;margin-bottom:20px;
-  display:flex;align-items:center;gap:8px;
-}
-.hero-eyebrow::before{
-  content:'';display:inline-block;
-  width:24px;height:1px;background:var(--green);
-}
-.hero-title{
-  font-family:var(--display);
-  font-size:52px;font-weight:800;
-  line-height:1.05;letter-spacing:-1.5px;
-  color:var(--text);margin-bottom:24px;
-}
+.brand-name{font-family:var(--display);font-size:18px;font-weight:800;color:var(--text);letter-spacing:-0.3px}
+.brand-sub{font-size:12px;color:var(--text3);margin-top:2px;font-family:var(--mono)}
+.hero{flex:1;display:flex;flex-direction:column;justify-content:center;padding:40px 0}
+.hero-eyebrow{font-family:var(--mono);font-size:11px;color:var(--green);letter-spacing:2px;text-transform:uppercase;margin-bottom:20px;display:flex;align-items:center;gap:8px}
+.hero-eyebrow::before{content:'';display:inline-block;width:24px;height:1px;background:var(--green)}
+.hero-title{font-family:var(--display);font-size:52px;font-weight:800;line-height:1.05;letter-spacing:-1.5px;color:var(--text);margin-bottom:24px}
 .hero-title span{color:var(--green)}
-.hero-desc{
-  font-size:16px;color:var(--text2);
-  line-height:1.7;max-width:400px;
-}
-
-/* stat pills */
-.stat-row{
-  display:flex;gap:12px;flex-wrap:wrap;
-}
-.stat-pill{
-  padding:10px 18px;
-  border:1px solid var(--border2);
-  border-radius:100px;
-  display:flex;align-items:center;gap:10px;
-  background:var(--card);
-}
-.stat-num{
-  font-family:var(--display);font-size:18px;font-weight:700;
-  color:var(--green);
-}
+.hero-desc{font-size:16px;color:var(--text2);line-height:1.7;max-width:400px}
+.stat-row{display:flex;gap:12px;flex-wrap:wrap}
+.stat-pill{padding:10px 18px;border:1px solid var(--border2);border-radius:100px;display:flex;align-items:center;gap:10px;background:var(--card)}
+.stat-num{font-family:var(--display);font-size:18px;font-weight:700;color:var(--green)}
 .stat-label{font-size:12px;color:var(--text3)}
+.left::after{content:'';position:absolute;bottom:-60px;left:-60px;width:300px;height:300px;border:1px solid var(--border);border-radius:50%;opacity:0.4}
 
-/* decorative corner */
-.left::after{
-  content:'';position:absolute;
-  bottom:-60px;left:-60px;
-  width:300px;height:300px;
-  border:1px solid var(--border);
-  border-radius:50%;
-  opacity:0.4;
-}
+/* RIGHT */
+.right{display:flex;align-items:center;justify-content:center;padding:48px 48px;background:var(--surface);overflow-y:auto}
+.card{width:100%;max-width:400px}
 
-/* ── Right panel ───────────────────────────────────── */
-.right{
-  display:flex;align-items:center;justify-content:center;
-  padding:48px;
-  background:var(--surface);
-}
+/* TABS */
+.tabs{display:flex;gap:0;margin-bottom:32px;background:var(--card);border-radius:12px;padding:4px;border:1px solid var(--border)}
+.tab-btn{flex:1;padding:10px 16px;border:none;border-radius:9px;font-size:13px;font-weight:600;font-family:var(--display);cursor:pointer;transition:all 0.22s;background:transparent;color:var(--text3)}
+.tab-btn.active{background:var(--green);color:white;box-shadow:0 2px 10px rgba(29,158,117,0.3)}
+.tab-btn:not(.active):hover{color:var(--text2)}
 
-.card{
-  width:100%;max-width:400px;
-}
+/* PANELS */
+.auth-panel{display:none}
+.auth-panel.active{display:block;animation:fadeUp 0.28s ease both}
 
-.card-header{
-  margin-bottom:40px;
-}
-.card-title{
-  font-family:var(--display);font-size:28px;font-weight:800;
-  letter-spacing:-0.6px;color:var(--text);margin-bottom:8px;
-}
-.card-sub{font-size:14px;color:var(--text2);line-height:1.5}
-
-/* form */
-.form-group{margin-bottom:20px}
-.form-label{
-  display:block;font-size:11px;font-weight:600;
-  color:var(--text3);letter-spacing:0.8px;
-  text-transform:uppercase;margin-bottom:8px;
-  font-family:var(--mono);
-}
-.form-input{
-  width:100%;padding:13px 16px;
-  background:var(--card);
-  border:1px solid var(--border2);
-  border-radius:10px;
-  font-size:14px;color:var(--text);
-  font-family:var(--font);
-  transition:border-color 0.2s, box-shadow 0.2s;
-  outline:none;
-}
+/* FORM */
+.card-header{margin-bottom:24px}
+.card-title{font-family:var(--display);font-size:26px;font-weight:800;letter-spacing:-0.6px;color:var(--text);margin-bottom:6px}
+.card-sub{font-size:13px;color:var(--text2);line-height:1.5}
+.form-group{margin-bottom:16px}
+.form-label{display:block;font-size:11px;font-weight:600;color:var(--text3);letter-spacing:0.8px;text-transform:uppercase;margin-bottom:7px;font-family:var(--mono)}
+.form-input{width:100%;padding:12px 16px;background:var(--card);border:1px solid var(--border2);border-radius:10px;font-size:14px;color:var(--text);font-family:var(--font);transition:border-color 0.2s,box-shadow 0.2s;outline:none}
 .form-input::placeholder{color:var(--text3)}
-.form-input:focus{
-  border-color:var(--green);
-  box-shadow:0 0 0 3px rgba(29,158,117,0.15);
-}
-.form-input.error{
-  border-color:var(--red);
-  box-shadow:0 0 0 3px rgba(226,75,74,0.12);
-}
-
-/* password wrapper */
+.form-input:focus{border-color:var(--green);box-shadow:0 0 0 3px rgba(29,158,117,0.15)}
+.form-input.error{border-color:var(--red);box-shadow:0 0 0 3px rgba(226,75,74,0.12)}
 .pw-wrap{position:relative}
-.pw-toggle{
-  position:absolute;right:14px;top:50%;transform:translateY(-50%);
-  background:none;border:none;cursor:pointer;
-  color:var(--text3);padding:4px;
-  transition:color 0.15s;
-}
+.pw-toggle{position:absolute;right:14px;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;color:var(--text3);padding:4px;transition:color 0.15s}
 .pw-toggle:hover{color:var(--text2)}
 .pw-toggle svg{width:16px;height:16px;display:block}
 
-/* error box */
-.error-box{
-  display:none;
-  margin-bottom:20px;padding:12px 16px;
-  background:var(--red-bg);
-  border:1px solid rgba(226,75,74,0.3);
-  border-radius:10px;
-  font-size:13px;color:var(--red);
-  display:none;align-items:center;gap:10px;
-}
-.error-box.show{display:flex}
-.error-box svg{width:16px;height:16px;flex-shrink:0;fill:var(--red)}
+/* strength bar */
+.pw-strength{margin-top:7px;display:none}
+.pw-strength.show{display:block}
+.strength-bar{height:3px;border-radius:2px;background:var(--border2);overflow:hidden;margin-bottom:4px}
+.strength-fill{height:100%;border-radius:2px;width:0;transition:width 0.3s,background 0.3s}
+.strength-label{font-size:10px;font-family:var(--mono)}
 
-/* submit button */
-.submit-btn{
-  width:100%;padding:14px;
-  background:var(--green);color:white;
-  border:none;border-radius:10px;
-  font-size:14px;font-weight:700;
-  font-family:var(--display);
-  cursor:pointer;
-  transition:background 0.15s, transform 0.1s, opacity 0.15s;
-  display:flex;align-items:center;justify-content:center;gap:8px;
-  margin-top:4px;
-  position:relative;overflow:hidden;
-}
+/* messages */
+.msg-box{display:none;margin-bottom:16px;padding:11px 15px;border-radius:10px;font-size:13px;align-items:center;gap:10px}
+.msg-box.show{display:flex}
+.msg-box.err{background:var(--red-bg);border:1px solid rgba(226,75,74,0.3);color:var(--red)}
+.msg-box.ok{background:rgba(29,158,117,0.1);border:1px solid rgba(29,158,117,0.3);color:var(--green-bd)}
+.msg-box svg{width:15px;height:15px;flex-shrink:0;fill:currentColor}
+
+/* button */
+.submit-btn{width:100%;padding:13px;background:var(--green);color:white;border:none;border-radius:10px;font-size:14px;font-weight:700;font-family:var(--display);cursor:pointer;transition:background 0.15s,transform 0.1s,opacity 0.15s;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:4px}
 .submit-btn:hover{background:var(--green-dk)}
 .submit-btn:active{transform:scale(0.99)}
 .submit-btn:disabled{opacity:0.6;cursor:not-allowed}
-.submit-btn .spinner{
-  display:none;
-  width:16px;height:16px;
-  border:2px solid rgba(255,255,255,0.3);
-  border-top-color:white;
-  border-radius:50%;
-  animation:spin 0.7s linear infinite;
-}
+.submit-btn .spinner{display:none;width:15px;height:15px;border:2px solid rgba(255,255,255,0.3);border-top-color:white;border-radius:50%;animation:spin 0.7s linear infinite}
 .submit-btn.loading .spinner{display:block}
-.submit-btn.loading .btn-text{opacity:0.8}
 @keyframes spin{to{transform:rotate(360deg)}}
 
+/* switch link */
+.switch-row{margin-top:20px;padding-top:18px;border-top:1px solid var(--border);text-align:center;font-size:13px;color:var(--text3)}
+.switch-row a{color:var(--green);text-decoration:none;font-weight:600;cursor:pointer}
+.switch-row a:hover{text-decoration:underline}
+
+/* hint */
+.field-hint{font-size:11px;color:var(--text3);margin-top:5px;font-family:var(--mono)}
+
 /* footer */
-.card-footer{
-  margin-top:28px;padding-top:24px;
-  border-top:1px solid var(--border);
-  text-align:center;
-}
-.card-footer p{font-size:12px;color:var(--text3)}
-.card-footer strong{color:var(--text2);font-family:var(--mono);font-size:11px}
+.card-footer{margin-top:22px;text-align:center}
+.card-footer p{font-size:11px;color:var(--text3);font-family:var(--mono);letter-spacing:0.5px}
 
-/* ── Animations ────────────────────────────────────── */
-.card{animation:fadeUp 0.5s ease both}
-.left>*{animation:fadeUp 0.5s ease both}
+/* animations */
+.card{animation:fadeUp 0.45s ease both}
+.left>*{animation:fadeUp 0.45s ease both}
 .left>.brand{animation-delay:0.05s}
-.left>.hero{animation-delay:0.12s}
-.left>.stat-row{animation-delay:0.2s}
-.card-header{animation:fadeUp 0.5s 0.1s ease both}
-.form-group:nth-child(1){animation:fadeUp 0.5s 0.18s ease both}
-.form-group:nth-child(2){animation:fadeUp 0.5s 0.24s ease both}
-.submit-btn{animation:fadeUp 0.5s 0.32s ease both}
-.card-footer{animation:fadeUp 0.5s 0.4s ease both}
+.left>.hero{animation-delay:0.1s}
+.left>.stat-row{animation-delay:0.18s}
+@keyframes fadeUp{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
 
-@keyframes fadeUp{
-  from{opacity:0;transform:translateY(16px)}
-  to{opacity:1;transform:translateY(0)}
-}
-
-/* ── Responsive ────────────────────────────────────── */
 @media(max-width:768px){
   body{overflow:auto}
   .shell{grid-template-columns:1fr;height:auto}
@@ -309,7 +139,7 @@ html,body{
 
 <div class="shell">
 
-  <!-- ── LEFT PANEL ── -->
+  <!-- LEFT -->
   <div class="left">
     <div class="brand">
       <div class="logo-mark">
@@ -317,179 +147,257 @@ html,body{
       </div>
       <div>
         <div class="brand-name">Timetable-Generator</div>
-        <div class="brand-sub">Only for Academic Purpose</div>
+        <div class="brand-sub">Academic Scheduler</div>
       </div>
     </div>
-
     <div class="hero">
       <div class="hero-eyebrow"></div>
-      <h1 class="hero-title">
-        Schedules that<br>
-        <span>actually work.</span>
-      </h1>
-      <p class="hero-desc">
-        Automated timetable generation for academic institutions.
-        No conflicts, no double-bookings — just a clean schedule
-        for every batch, every week.
-      </p>
+      <h1 class="hero-title">Schedules that<br><span>actually work.</span></h1>
+      <p class="hero-desc">Automated timetable generation for academic institutions. No conflicts, no double-bookings — just a clean schedule for every batch, every week.</p>
     </div>
-
     <div class="stat-row">
-      <div class="stat-pill">
-        <span class="stat-num"></span>
-        <span class="stat-label"></span>
-      </div>
-      <div class="stat-pill">
-        <span class="stat-num"></span>
-        <span class="stat-label"></span>
-      </div>
-      <div class="stat-pill">
-        <span class="stat-num"></span>
-        <span class="stat-label"></span>
-      </div>
+      <div class="stat-pill"><span class="stat-num"></span><span class="stat-label"></span></div>
+      <div class="stat-pill"><span class="stat-num"></span><span class="stat-label"></span></div>
+      <div class="stat-pill"><span class="stat-num"></span><span class="stat-label"></span></div>
     </div>
   </div>
 
-  <!-- ── RIGHT PANEL ── -->
+  <!-- RIGHT -->
   <div class="right">
     <div class="card">
-      <div class="card-header">
-        <h2 class="card-title">Welcome To TimeTable Generator</h2>
-        <p class="card-sub">Sign in to manage your institution's timetable.</p>
+
+      <!-- Tabs -->
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" id="tab-signin" onclick="switchTab('signin')" role="tab">Sign in</button>
+        <button class="tab-btn"        id="tab-signup" onclick="switchTab('signup')" role="tab">Create account</button>
       </div>
 
-      <div class="error-box" id="error-box" role="alert">
-        <svg viewBox="0 0 16 16"><path d="M8 1a7 7 0 100 14A7 7 0 008 1zM7 5h2v5H7V5zm0 6h2v2H7v-2z"/></svg>
-        <span id="error-msg">Invalid username or password.</span>
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="username">Username</label>
-        <input
-          class="form-input"
-          type="text"
-          id="username"
-          name="username"
-          placeholder="Enter your username"
-          autocomplete="username"
-          autofocus
-        >
-      </div>
-
-      <div class="form-group">
-        <label class="form-label" for="password">Password</label>
-        <div class="pw-wrap">
-          <input
-            class="form-input"
-            type="password"
-            id="password"
-            name="password"
-            placeholder="Enter your password"
-            autocomplete="current-password"
-          >
-          <button class="pw-toggle" type="button" onclick="togglePw()" aria-label="Show/hide password" tabindex="-1">
-            <svg id="eye-show" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>
-            </svg>
-            <svg id="eye-hide" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19M1 1l22 22"/>
-            </svg>
-          </button>
+      <!-- SIGN IN -->
+      <div class="auth-panel active" id="panel-signin">
+        <div class="card-header">
+          <h2 class="card-title">Welcome back</h2>
+          <p class="card-sub">Sign in to manage your institution's timetable.</p>
         </div>
+        <div class="msg-box err" id="si-err"><svg viewBox="0 0 16 16"><path d="M8 1a7 7 0 100 14A7 7 0 008 1zM7 5h2v5H7V5zm0 6h2v2H7v-2z"/></svg><span id="si-err-msg"></span></div>
+        <div class="form-group">
+          <label class="form-label" for="si-user">Username</label>
+          <input class="form-input" type="text" id="si-user" placeholder="Enter your username" autocomplete="username" autofocus>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="si-pw">Password</label>
+          <div class="pw-wrap">
+            <input class="form-input" type="password" id="si-pw" placeholder="Enter your password" autocomplete="current-password">
+            <button class="pw-toggle" type="button" onclick="togglePw('si-pw','si-eye1','si-eye2')" tabindex="-1">
+              <svg id="si-eye1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg id="si-eye2" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19M1 1l22 22"/></svg>
+            </button>
+          </div>
+        </div>
+        <button class="submit-btn" id="si-btn" onclick="doSignIn()">
+          <div class="spinner"></div><span class="btn-text">Sign in</span>
+        </button>
+        <div class="switch-row">Don't have an account? <a onclick="switchTab('signup')">Create one →</a></div>
       </div>
 
-      <button class="submit-btn" id="login-btn" onclick="doLogin()">
-        <div class="spinner" id="spinner"></div>
-        <span class="btn-text">Sign in</span>
-      </button>
-
-      <div class="card-footer">
-        <p>Built by <strong>LIKHIT &amp; JAYANTH</strong></p>
+      <!-- SIGN UP -->
+      <div class="auth-panel" id="panel-signup">
+        <div class="card-header">
+          <h2 class="card-title">Create account</h2>
+          <p class="card-sub">Set up your personal timetable workspace.</p>
+        </div>
+        <div class="msg-box err" id="su-err"><svg viewBox="0 0 16 16"><path d="M8 1a7 7 0 100 14A7 7 0 008 1zM7 5h2v5H7V5zm0 6h2v2H7v-2z"/></svg><span id="su-err-msg"></span></div>
+        <div class="msg-box ok"  id="su-ok" ><svg viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg><span id="su-ok-msg"></span></div>
+        <div class="form-group">
+          <label class="form-label" for="su-name">Full name</label>
+          <input class="form-input" type="text" id="su-name" placeholder="e.g. Dr. Priya Sharma" autocomplete="name">
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="su-user">Username</label>
+          <input class="form-input" type="text" id="su-user" placeholder="e.g. priya_sharma" autocomplete="username" oninput="onUsernameInput(this)">
+          <div class="field-hint" id="su-user-hint">Letters, numbers, hyphens and underscores only</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="su-pw">Password</label>
+          <div class="pw-wrap">
+            <input class="form-input" type="password" id="su-pw" placeholder="At least 6 characters" autocomplete="new-password" oninput="checkStrength(this.value)">
+            <button class="pw-toggle" type="button" onclick="togglePw('su-pw','su-eye1','su-eye2')" tabindex="-1">
+              <svg id="su-eye1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              <svg id="su-eye2" style="display:none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19M1 1l22 22"/></svg>
+            </button>
+          </div>
+          <div class="pw-strength" id="pw-strength">
+            <div class="strength-bar"><div class="strength-fill" id="strength-fill"></div></div>
+            <div class="strength-label" id="strength-label"></div>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="su-confirm">Confirm password</label>
+          <input class="form-input" type="password" id="su-confirm" placeholder="Re-enter your password" autocomplete="new-password">
+        </div>
+        <button class="submit-btn" id="su-btn" onclick="doSignUp()">
+          <div class="spinner"></div><span class="btn-text">Create account</span>
+        </button>
+        <div class="switch-row">Already have an account? <a onclick="switchTab('signin')">Sign in →</a></div>
       </div>
+
+      <div class="card-footer"><p>BUILT BY LIKHIT &amp; JAYANTH</p></div>
     </div>
   </div>
 
 </div>
 
 <script>
-// ── Password toggle ────────────────────────────────────
-function togglePw(){
-  const inp  = document.getElementById('password');
-  const show = document.getElementById('eye-show');
-  const hide = document.getElementById('eye-hide');
-  if(inp.type === 'password'){
-    inp.type = 'text';
-    show.style.display = 'none';
-    hide.style.display = 'block';
-  } else {
-    inp.type = 'password';
-    show.style.display = 'block';
-    hide.style.display = 'none';
-  }
+// ── Tab switch ─────────────────────────────────────────
+function switchTab(tab) {
+  document.querySelectorAll('.auth-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById('panel-' + tab).classList.add('active');
+  document.getElementById('tab-' + tab).classList.add('active');
+  clearAll();
+  const first = document.querySelector('#panel-' + tab + ' .form-input');
+  if (first) setTimeout(() => first.focus(), 40);
 }
 
-// ── Show / hide error ─────────────────────────────────
-function showError(msg){
-  const box = document.getElementById('error-box');
-  document.getElementById('error-msg').textContent = msg;
-  box.classList.add('show');
-  ['username','password'].forEach(id=>{
-    document.getElementById(id).classList.add('error');
-  });
-}
-function clearError(){
-  document.getElementById('error-box').classList.remove('show');
-  ['username','password'].forEach(id=>{
-    document.getElementById(id).classList.remove('error');
-  });
+// ── Clear messages + error states ─────────────────────
+function clearAll() {
+  document.querySelectorAll('.msg-box').forEach(b => b.classList.remove('show'));
+  document.querySelectorAll('.form-input').forEach(i => i.classList.remove('error'));
 }
 
-// ── Login ─────────────────────────────────────────────
-async function doLogin(){
-  clearError();
-  const username = document.getElementById('username').value.trim();
-  const password = document.getElementById('password').value;
+// ── Message helpers ────────────────────────────────────
+function showErr(prefix, msg, fields) {
+  document.getElementById(prefix + '-err-msg').textContent = msg;
+  document.getElementById(prefix + '-err').classList.add('show');
+  (fields || []).forEach(id => { const e = document.getElementById(id); if (e) e.classList.add('error'); });
+}
+function showOk(prefix, msg) {
+  document.getElementById(prefix + '-ok-msg').textContent = msg;
+  document.getElementById(prefix + '-ok').classList.add('show');
+}
 
-  if(!username){ showError('Please enter your username.'); return; }
-  if(!password){ showError('Please enter your password.'); return; }
+// ── Password show/hide ─────────────────────────────────
+function togglePw(inp, show, hide) {
+  const i = document.getElementById(inp);
+  const s = document.getElementById(show);
+  const h = document.getElementById(hide);
+  if (i.type === 'password') { i.type='text';  s.style.display='none';  h.style.display='block'; }
+  else                        { i.type='password'; s.style.display='block'; h.style.display='none'; }
+}
 
-  const btn = document.getElementById('login-btn');
-  btn.disabled = true;
-  btn.classList.add('loading');
+// ── Username input hint ────────────────────────────────
+function onUsernameInput(el) {
+  const ok = /^[a-zA-Z0-9_-]*$/.test(el.value);
+  const hint = document.getElementById('su-user-hint');
+  el.classList.toggle('error', el.value.length > 0 && !ok);
+  hint.style.color = (el.value.length > 0 && !ok) ? 'var(--red)' : 'var(--text3)';
+}
 
+// ── Password strength ──────────────────────────────────
+function checkStrength(pw) {
+  const wrap  = document.getElementById('pw-strength');
+  const fill  = document.getElementById('strength-fill');
+  const label = document.getElementById('strength-label');
+  if (!pw) { wrap.classList.remove('show'); return; }
+  wrap.classList.add('show');
+  let s = 0;
+  if (pw.length >= 6)  s++;
+  if (pw.length >= 10) s++;
+  if (/[A-Z]/.test(pw)) s++;
+  if (/[0-9]/.test(pw)) s++;
+  if (/[^A-Za-z0-9]/.test(pw)) s++;
+  const lv = [
+    ['20%','#E24B4A','Weak'], ['40%','#E24B4A','Weak'],
+    ['60%','#FAC775','Fair'], ['80%','#5DCAA5','Good'],
+    ['100%','#1D9E75','Strong']
+  ][Math.min(s, 4)];
+  fill.style.width = lv[0]; fill.style.background = lv[1];
+  label.textContent = lv[2]; label.style.color = lv[1];
+}
+
+// ── Set button loading state ───────────────────────────
+function setLoading(id, on) {
+  const btn = document.getElementById(id);
+  btn.disabled = on;
+  btn.classList.toggle('loading', on);
+}
+
+// ── SIGN IN ────────────────────────────────────────────
+async function doSignIn() {
+  clearAll();
+  const username = document.getElementById('si-user').value.trim().toLowerCase();
+  const password = document.getElementById('si-pw').value;
+  if (!username) { showErr('si', 'Please enter your username.', ['si-user']); return; }
+  if (!password) { showErr('si', 'Please enter your password.', ['si-pw']); return; }
+
+  setLoading('si-btn', true);
   try {
-    const res = await fetch('/api/login', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({username, password})
-    });
+    const res  = await fetch('/api/login', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, password}) });
     const data = await res.json();
-
-    if(res.ok && data.success){
-      // Brief success flash before redirect
+    if (res.ok && data.success) {
+      const btn = document.getElementById('si-btn');
       btn.style.background = '#0F6E56';
       btn.querySelector('.btn-text').textContent = 'Signing in…';
       setTimeout(() => { window.location.href = '/'; }, 400);
     } else {
-      showError(data.error || 'Invalid username or password.');
-      btn.disabled = false;
-      btn.classList.remove('loading');
+      showErr('si', data.error || 'Invalid username or password.', ['si-user','si-pw']);
+      setLoading('si-btn', false);
     }
-  } catch(e){
-    showError('Network error — could not reach the server.');
-    btn.disabled = false;
-    btn.classList.remove('loading');
+  } catch(e) {
+    showErr('si', 'Network error — could not reach the server.');
+    setLoading('si-btn', false);
   }
 }
 
-// ── Enter key submits ──────────────────────────────────
+// ── SIGN UP ────────────────────────────────────────────
+async function doSignUp() {
+  clearAll();
+  const full_name = document.getElementById('su-name').value.trim();
+  const username  = document.getElementById('su-user').value.trim().toLowerCase();
+  const password  = document.getElementById('su-pw').value;
+  const confirm   = document.getElementById('su-confirm').value;
+
+  if (!username)           { showErr('su', 'Please choose a username.', ['su-user']); return; }
+  if (username.length < 3) { showErr('su', 'Username must be at least 3 characters.', ['su-user']); return; }
+  if (!/^[a-zA-Z0-9_-]+$/.test(username)) { showErr('su', 'Username may only contain letters, numbers, hyphens and underscores.', ['su-user']); return; }
+  if (!password)           { showErr('su', 'Please enter a password.', ['su-pw']); return; }
+  if (password.length < 6) { showErr('su', 'Password must be at least 6 characters.', ['su-pw']); return; }
+  if (password !== confirm) { showErr('su', 'Passwords do not match.', ['su-pw','su-confirm']); return; }
+
+  setLoading('su-btn', true);
+  try {
+    const res  = await fetch('/api/signup', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username, password, full_name}) });
+    const data = await res.json();
+    if (res.ok && data.success) {
+      const btn = document.getElementById('su-btn');
+      btn.style.background = '#0F6E56';
+      btn.querySelector('.btn-text').textContent = 'Account created!';
+      setTimeout(() => { window.location.href = '/'; }, 600);
+    } else {
+      showErr('su', data.error || 'Could not create account. Please try again.');
+      setLoading('su-btn', false);
+    }
+  } catch(e) {
+    showErr('su', 'Network error — could not reach the server.');
+    setLoading('su-btn', false);
+  }
+}
+
+// ── Enter key ──────────────────────────────────────────
 document.addEventListener('keydown', e => {
-  if(e.key === 'Enter') doLogin();
+  if (e.key !== 'Enter') return;
+  const active = document.querySelector('.auth-panel.active');
+  if (!active) return;
+  if (active.id === 'panel-signin') doSignIn();
+  else doSignUp();
 });
 
-// ── Clear errors on type ───────────────────────────────
-['username','password'].forEach(id=>{
-  document.getElementById(id).addEventListener('input', clearError);
+// ── Clear errors on input ──────────────────────────────
+document.querySelectorAll('.form-input').forEach(inp => {
+  inp.addEventListener('input', () => {
+    inp.classList.remove('error');
+    const panel = inp.closest('.auth-panel');
+    if (panel) { const eb = panel.querySelector('.msg-box.err'); if (eb) eb.classList.remove('show'); }
+  });
 });
 </script>
 </body>
